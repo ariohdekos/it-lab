@@ -1,0 +1,5 @@
+name = "it-lab"
+compatibility_date = "2026-11-29"
+
+[assets]
+directory = "./dist"
