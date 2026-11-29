@@ -17,6 +17,8 @@ import { readRecord, recordLabel, saveRecord } from './record'
 import { LabScene } from './scene'
 import { SystemPanel } from './system'
 import { BriefDialog } from './brief-dialog'
+import { Hub } from './hub'
+import { PrinterLab } from './printer-lab'
 import './style.css'
 
 const WORK_ICONS: Record<WorkId, LucideIcon> = {
@@ -77,7 +79,7 @@ const useTouch = () => {
 }
 const normalizeTerm = (value: string) => value.toLocaleLowerCase('uk').replace(/[’'ʼ`]/g, '')
 
-function App() {
+function PcLab() {
   const s = useLab()
   const hostRef = useRef<HTMLElement>(null)
   const [fallback, setFallback] = useState(false)
@@ -248,10 +250,10 @@ function App() {
       </main>
 
       <header className="header">
-        <div className="brand" aria-label={BRAND.name}>
+        <a className="brand" href="#/" aria-label={`${BRAND.name} — усі лабораторії`} title="Усі лабораторії">
           <span className="brand-mark" aria-hidden><i/><i/><i/></span>
           <span className="brand-name"><b>{BRAND.name}</b></span>
-        </div>
+        </a>
         {started && (
           <nav className="steps" aria-label={teardown ? 'Етапи розбирання' : 'Етапи збірки'}>
             {(teardown ? COPY.header.teardownSteps : COPY.header.steps).map((label, i) => (
@@ -839,4 +841,23 @@ function App() {
   )
 }
 
-createRoot(document.getElementById('root')!).render(<App/>)
+const routeOf = (hash: string) => hash.replace(/^#\/?/, '').split(/[/?]/)[0]
+
+function Root() {
+  const [route, setRoute] = useState(() => routeOf(window.location.hash))
+  useEffect(() => {
+    const update = () => { setRoute(routeOf(window.location.hash)); window.scrollTo(0, 0) }
+    window.addEventListener('hashchange', update)
+    return () => window.removeEventListener('hashchange', update)
+  }, [])
+  useEffect(() => {
+    document.title = route === 'pc' ? 'Архітектура ПК — ІТ-лабораторія'
+      : route === 'printer' ? '3D-принтер — ІТ-лабораторія'
+      : 'ІТ-лабораторія — інтерактивні 3D-лабораторії'
+  }, [route])
+  if (route === 'pc') return <PcLab/>
+  if (route === 'printer') return <PrinterLab/>
+  return <Hub/>
+}
+
+createRoot(document.getElementById('root')!).render(<Root/>)
