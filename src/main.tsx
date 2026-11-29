@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client'
 import {
   ArrowUpRight, BookOpen, Box, Cable, Check, ChevronLeft, ChevronRight, ClipboardList, Crosshair, Flag, GraduationCap, HelpCircle, Keyboard,
   Layers3, Lightbulb, Lock, Maximize, Menu, Minimize, Monitor, Mouse, Power, Presentation, RotateCcw, Search, ShieldCheck,
-  Speaker, Star, Target, Timer, TriangleAlert, Volume2, VolumeX, Wrench, X
+  Speaker, Star, Target, Timer, TriangleAlert, Volume2, VolumeX, Wrench, X, Home
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import {
@@ -323,6 +323,14 @@ function App() {
                 <button role="menuitem" onClick={() => { setMenuOpen(false); setHelp(true) }}>
                   <HelpCircle size={15}/><span>{COPY.header.help}</span>
                 </button>
+                {started && (
+                  <>
+                    <div className="menu-sep"/>
+                    <button role="menuitem" onClick={() => { setMenuOpen(false); lab.home() }}>
+                      <Home size={15}/><span>{COPY.header.home}</span><small>{COPY.header.homeNote}</small>
+                    </button>
+                  </>
+                )}
               </div>
             )}
           </div>
@@ -392,10 +400,15 @@ function App() {
                 <Flag size={11}/><span>{Math.min(s.missions + 1, MISSIONS.length)}/{MISSIONS.length}</span>
               </button>
             ) : (
-              <span className="result-strip" title={COPY.gamify.starsHint}>
-                <span className="result-stars">{[0, 1, 2].map(i => <Star key={i} size={12} className={i < stars(s) ? 'on' : ''}/>)}</span>
-                <b>{s.score}</b><small>балів</small>
-              </span>
+              <>
+                <span className="result-strip" title={COPY.gamify.starsHint}>
+                  <span className="result-stars">{[0, 1, 2].map(i => <Star key={i} size={12} className={i < stars(s) ? 'on' : ''}/>)}</span>
+                  <b>{s.score}</b><small>балів</small>
+                </span>
+                <button className="result-home" onClick={() => lab.home()} title={COPY.header.home}>
+                  <Home size={11}/>{COPY.header.home}
+                </button>
+              </>
             )}
             {s.difficulty === 'control' && s.startedAt !== null && (
               <ControlHud startedAt={s.startedAt} finishedAt={s.finishedAt} errors={s.errors}/>

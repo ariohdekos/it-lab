@@ -455,6 +455,12 @@ export const lab = {
     tell(COPY.brief.solved.title, COPY.brief.solved.detail(name), 'success')
     return true
   },
+  home() {
+    if (state.phase === 'intro') return
+    const sound = state.sound; const difficulty = state.difficulty
+    state = { ...initialState(state.epoch + 1, state.variants), sound, difficulty }
+    listeners.forEach(fn => fn())
+  },
   reset(difficulty: Difficulty = state.difficulty) {
     const sound = state.sound; const epoch = state.epoch + 1
     const base = initialState(epoch, state.variants)

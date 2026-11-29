@@ -337,6 +337,7 @@ export const COPY = {
     soundOff: 'Вимкнути звук', soundDefaultOff: 'Увімкнути звук', powerOn: 'Живлення', powerOff: 'Вимкнути',
     safety: 'Правила безпеки', glossary: 'Словничок термінів',
     menu: 'Меню', textSize: 'Розмір тексту', sound: 'Звук', help: 'Як грати',
+    home: 'На початковий екран', homeNote: 'нова гра',
     on: 'Увімкнено', off: 'Вимкнено'
   },
   modes: {

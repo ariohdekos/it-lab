@@ -989,6 +989,12 @@ h1, h2, h3, p { margin-top: 0; }
 .result-stars svg.on { color: #d99a35; fill: #e2a63d; }
 .result-strip b { font-size: calc(11px * var(--ui-text, 1)); font-weight: 600; margin-left: 2px; font-variant-numeric: tabular-nums; }
 .result-strip small { font-size: calc(8px * var(--ui-text, 1)); letter-spacing: .4px; color: #7c8274; }
+.result-home {
+  pointer-events: auto; display: inline-flex; align-items: center; gap: 4px; padding: 4px 9px;
+  border: 1px solid #d8c69a; border-radius: 20px; background: #f7f0dab3;
+  font-size: calc(9px * var(--ui-text, 1)); color: #6d5a35;
+}
+.result-home:hover { border-color: #cf8a66; }
 
 .mission-toast {
   position: absolute; z-index: 14; top: 114px; left: 50%; transform: translateX(-50%);

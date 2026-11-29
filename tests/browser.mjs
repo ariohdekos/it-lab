@@ -169,6 +169,13 @@ try {
 
   await page.waitForTimeout(400)
   check('idle scene keeps rendering the same frame', (await readDiagnostics(page)).drawCalls > 0)
+  await page.click('.menu-toggle')
+  await page.click('.menu-panel [role="menuitem"]:has-text("На початковий екран")')
+  await page.waitForFunction(() => window.__SCHEMA__.read().state.phase === 'intro', null, { timeout: 5000 })
+  check('menu returns to the intro hero', await page.isVisible('.hero .start-button'))
+  check('home keeps the chosen kit', (await readDiagnostics(page)).state.variants.cooler === 'low')
+  await startLab(page)
+  check('the lab starts again after returning home', (await readDiagnostics(page)).state.phase === 'assembly')
   check('no runtime errors on desktop', errors.length === 0)
   await desktop.close()
 
