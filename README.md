@@ -4,8 +4,8 @@
 
 Сайт повністю статичний: React 19 + Vite 7 + TypeScript + Three.js, без бекенду, бази даних і авторизації. Уся симуляція виконується в браузері.
 
-- Публічна версія: <https://ariohdekos.github.io/it-lab/>
-- Дзеркало на Qoder Sites: <https://it-lab-xspmx91883a.qoder.website>
+- Публічна версія: <https://it-lab.lyceumeit.workers.dev/>
+- Резервні дзеркала: <https://ariohdekos.github.io/it-lab/> (GitHub Pages), <https://it-lab-xspmx91883a.qoder.website> (Qoder Sites)
 
 ## Можливості
 
@@ -57,7 +57,10 @@ npm run test:browser # headless-прогін зібраного сайту (по
 
 ## Деплой
 
-GitHub Actions збирає сайт на кожен push у `main` і публікує `dist/` на GitHub Pages (`.github/workflows/deploy.yml`). Вручну: `npm run build` і викласти `dist/` на будь-який статичний хостинг.
+- **Cloudflare Workers** (основний): Git-інтеграція з репозиторієм, build `npm run build`, deploy `npx wrangler deploy`, змінна `NODE_VERSION=22`; `wrangler.toml` віддає теку `./dist` як статичні assets.
+- **GitHub Actions → GitHub Pages** (резерв): кожен push у `main` збирає сайт і публікує `dist/` (`.github/workflows/deploy.yml`).
+
+Вручну: `npm run build` і викласти `dist/` на будь-який статичний хостинг.
 
 ## Ліцензія
 
