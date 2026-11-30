@@ -1,17 +1,18 @@
-import { COPY3D, LAYERS, MATERIALS, POINTS, PRINT_SECONDS, SPEEDS } from './printer-config.ts'
-import type { MaterialId, SpeedId } from './printer-config.ts'
+import { COPY3D, LAYERS, MATERIALS, POINTS, TECHNOLOGIES } from './printer-config.ts'
+import type { Material, QualityId, TechId } from './printer-config.ts'
 
-export type PrinterPhase = 'intro' | 'filament' | 'level' | 'settings' | 'printing' | 'done'
+export type PrinterPhase = 'intro' | 'material' | 'prep' | 'setup' | 'printing' | 'done'
 
 export interface PrinterNotice { text: string; kind: 'info' | 'success' | 'error' }
 export interface PrinterState {
+  tech: TechId
   phase: PrinterPhase
-  material: MaterialId
+  material: string
+  quality: QualityId
   nozzle: number
   bed: number
-  speed: SpeedId
   loaded: boolean
-  leveled: number[]
+  prep: string[]
   progress: number
   attempts: number
   startedAt: number | null
@@ -20,16 +21,30 @@ export interface PrinterState {
   stars: number
   notice: PrinterNotice | null
 }
-export interface BestPrint { score: number; stars: number; material: MaterialId; date: string }
+export interface BestPrint {
+  score: number
+  stars: number
+  material: string
+  quality: QualityId
+  date: string
+}
 
-const BEST_KEY = 'printer-best'
+const BEST_KEY = 'printer-best-v2'
 
-export const initialPrinterState = (): PrinterState => ({
-  phase: 'intro', material: 'pla',
-  nozzle: MATERIALS.pla.recommended.nozzle, bed: MATERIALS.pla.recommended.bed,
-  speed: 'standard', loaded: false, leveled: [], progress: 0, attempts: 0,
-  startedAt: null, finishedAt: null, score: 0, stars: 0, notice: null
+const materialDefaults = (material: Material) => ({
+  nozzle: material.recommended?.nozzle ?? 0,
+  bed: material.recommended?.bed ?? 0
 })
+
+export const initialPrinterState = (tech: TechId = 'fdm'): PrinterState => {
+  const first = TECHNOLOGIES[tech].materials[0]
+  return {
+    tech, phase: 'intro', material: first.id, quality: 'standard',
+    ...materialDefaults(first),
+    loaded: false, prep: [], progress: 0, attempts: 0,
+    startedAt: null, finishedAt: null, score: 0, stars: 0, notice: null
+  }
+}
 
 let state = initialPrinterState()
 const listeners = new Set<() => void>()
@@ -37,84 +52,125 @@ const emit = (patch: Partial<PrinterState>) => {
   state = { ...state, ...patch }
   listeners.forEach(fn => fn())
 }
+const techOf = (id: TechId) => TECHNOLOGIES[id]
+const materialOf = (tech: TechId, id: string): Material =>
+  techOf(tech).materials.find(material => material.id === id) ?? techOf(tech).materials[0]
 
-export const inRange = (material: MaterialId, nozzle: number, bed: number) => {
-  const m = MATERIALS[material]
-  return nozzle >= m.nozzle[0] && nozzle <= m.nozzle[1] && bed >= m.bed[0] && bed <= m.bed[1]
+export const inRange = (material: string, nozzle: number, bed: number) => {
+  const fdm = MATERIALS[material]
+  if (!fdm?.nozzle || !fdm.bed) return true
+  return nozzle >= fdm.nozzle[0] && nozzle <= fdm.nozzle[1] && bed >= fdm.bed[0] && bed <= fdm.bed[1]
 }
-export const canPrint = () => inRange(state.material, state.nozzle, state.bed)
-export const printSeconds = (speed: SpeedId) => Math.round(PRINT_SECONDS * SPEEDS[speed].factor)
+export const canPrint = () => !techOf(state.tech).hasTemps || inRange(state.material, state.nozzle, state.bed)
+export const printSeconds = (tech: TechId, quality: QualityId) =>
+  Math.round(techOf(tech).seconds * techOf(tech).qualities[quality].factor)
 export const scoreFor = (attempts: number) => Math.max(40, 100 - attempts * POINTS.slip)
 export const starsFor = (attempts: number) => attempts === 0 ? 3 : attempts <= 2 ? 2 : 1
 export const layerCount = () => Math.min(LAYERS, Math.max(0, Math.ceil(state.progress * LAYERS)))
 
-export function readBest(): BestPrint | null {
+export function readBest(tech: TechId): BestPrint | null {
   try {
     const raw = localStorage.getItem(BEST_KEY)
     if (!raw) return null
     const parsed: unknown = JSON.parse(raw)
     if (!parsed || typeof parsed !== 'object') return null
-    const best = parsed as Partial<BestPrint>
-    if (typeof best.score !== 'number' || typeof best.stars !== 'number' || typeof best.material !== 'string') return null
+    const all = parsed as Record<string, Partial<BestPrint>>
+    const best = all[tech]
+    if (!best || typeof best.score !== 'number' || typeof best.stars !== 'number' || typeof best.material !== 'string') return null
     return best as BestPrint
   } catch { return null }
 }
 function saveBest(next: BestPrint) {
   try {
-    const best = readBest()
-    if (!best || next.score > best.score) localStorage.setItem(BEST_KEY, JSON.stringify(next))
+    const raw = localStorage.getItem(BEST_KEY)
+    const all: Record<string, BestPrint> = raw ? JSON.parse(raw) : {}
+    const best = all[state.tech]
+    if (!best || next.score > best.score) all[state.tech] = next
+    localStorage.setItem(BEST_KEY, JSON.stringify(all))
   } catch { /* private mode */ }
 }
 
 export const printer = {
   get: () => state,
   subscribe: (fn: () => void) => { listeners.add(fn); return () => { listeners.delete(fn) } },
+  selectTech(tech: TechId) {
+    if (state.phase !== 'intro' || state.tech === tech) return false
+    state = initialPrinterState(tech)
+    listeners.forEach(fn => fn())
+    return true
+  },
   start() {
     if (state.phase !== 'intro' && state.phase !== 'done') return
+    const material = materialOf(state.tech, state.material)
     emit({
-      phase: 'filament', loaded: false, leveled: [], progress: 0, attempts: 0,
+      phase: 'material', material: material.id,
+      ...materialDefaults(material),
+      loaded: false, prep: [], progress: 0, attempts: 0,
       startedAt: null, finishedAt: null, score: 0, stars: 0, notice: null
     })
   },
-  loadFilament() {
-    if (state.phase !== 'filament') return false
-    emit({ loaded: true, phase: 'level', notice: { text: COPY3D.filament.done, kind: 'success' } })
+  material(id: string) {
+    if (state.phase !== 'material') return
+    if (!techOf(state.tech).materials.some(material => material.id === id)) return
+    const material = materialOf(state.tech, id)
+    emit({ material: id, ...materialDefaults(material), notice: null })
+  },
+  loadMaterial() {
+    if (state.phase !== 'material') return false
+    emit({
+      loaded: true, phase: 'prep',
+      notice: { text: techOf(state.tech).materialDone, kind: 'success' }
+    })
+    return true
+  },
+  prepTask(id: string) {
+    const tech = techOf(state.tech)
+    if (state.phase !== 'prep' || !tech.prep.some(task => task.id === id) || state.prep.includes(id)) return false
+    const prep = [...state.prep, id]
+    if (prep.length === tech.prep.length) {
+      emit({ prep, phase: 'setup', notice: { text: tech.prepDone, kind: 'success' } })
+    } else emit({ prep })
     return true
   },
   levelCorner(index: number) {
-    if (state.phase !== 'level' || index < 0 || index > 3 || state.leveled.includes(index)) return false
-    const leveled = [...state.leveled, index]
-    if (leveled.length === 4) {
-      emit({ leveled, phase: 'settings', notice: { text: COPY3D.level.done, kind: 'success' } })
-    } else emit({ leveled })
-    return true
+    if (state.tech !== 'fdm' || index < 0 || index > 3) return false
+    return printer.prepTask(`corner:${index}`)
   },
-  material(material: MaterialId) {
-    if (state.phase !== 'settings') return
-    const m = MATERIALS[material]
-    emit({ material, nozzle: m.recommended.nozzle, bed: m.recommended.bed, notice: null })
+  quality(quality: QualityId) {
+    if (state.phase !== 'setup') return
+    emit({ quality, notice: null })
   },
   nozzle(value: number) {
-    if (state.phase !== 'settings') return
+    if (state.phase !== 'setup' || !techOf(state.tech).hasTemps) return
     emit({ nozzle: Math.round(Math.min(280, Math.max(170, value))), notice: null })
   },
   bed(value: number) {
-    if (state.phase !== 'settings') return
+    if (state.phase !== 'setup' || !techOf(state.tech).hasTemps) return
     emit({ bed: Math.round(Math.min(120, Math.max(0, value))), notice: null })
   },
-  speed(speed: SpeedId) {
-    if (state.phase !== 'settings') return
-    emit({ speed, notice: null })
-  },
   recommended() {
-    if (state.phase !== 'settings') return
-    const m = MATERIALS[state.material]
-    emit({ nozzle: m.recommended.nozzle, bed: m.recommended.bed, notice: { text: COPY3D.settings.ok, kind: 'success' } })
+    if (state.phase !== 'setup') return
+    const tech = techOf(state.tech)
+    const quality = tech.recommendedQuality
+    if (tech.hasTemps) {
+      const material = materialOf(state.tech, state.material)
+      emit({
+        quality,
+        ...materialDefaults(material),
+        notice: { text: COPY3D.setup.ok, kind: 'success' }
+      })
+      return
+    }
+    const q = tech.qualities[quality]
+    emit({
+      quality,
+      notice: { text: `Рекомендований режим: ${q.name.toLowerCase()}, шар ${q.layer}.`, kind: 'success' }
+    })
   },
   print() {
-    if (state.phase !== 'settings') return false
+    if (state.phase !== 'setup') return false
     if (!canPrint()) {
-      emit({ attempts: state.attempts + 1, notice: { text: COPY3D.settings.blocked, kind: 'error' } })
+      emit({ attempts: state.attempts + 1, notice: { text: COPY3D.setup.blocked, kind: 'error' } })
       return false
     }
     emit({ phase: 'printing', progress: 0, startedAt: Date.now(), notice: null })
@@ -128,19 +184,27 @@ export const printer = {
     if (state.phase !== 'printing') return
     const score = scoreFor(state.attempts)
     const stars = starsFor(state.attempts)
-    saveBest({ score, stars, material: state.material, date: new Date().toISOString() })
+    saveBest({
+      score, stars, material: state.material, quality: state.quality,
+      date: new Date().toISOString()
+    })
     emit({ phase: 'done', progress: 1, finishedAt: Date.now(), score, stars })
   },
   cancel() {
     if (state.phase !== 'printing') return
-    emit({ phase: 'settings', progress: 0, startedAt: null, notice: { text: COPY3D.printing.cancelled, kind: 'info' } })
+    emit({
+      phase: 'setup', progress: 0, startedAt: null,
+      notice: { text: COPY3D.printing.cancelled, kind: 'info' }
+    })
   },
   reset() {
-    const material = state.material
-    const speed = state.speed
+    const { tech, material, quality } = state
+    const chosen = materialOf(tech, material)
     state = {
-      ...initialPrinterState(), material, speed,
-      nozzle: MATERIALS[material].recommended.nozzle, bed: MATERIALS[material].recommended.bed
+      ...initialPrinterState(tech),
+      material: chosen.id,
+      ...materialDefaults(chosen),
+      quality
     }
     listeners.forEach(fn => fn())
   }
