@@ -196,13 +196,14 @@ export function buildJetting(): Machine {
     if (s.material !== lastMaterial) {
       const clear = s.material === 'mj-clear'
       const flex = s.material === 'mj-flex'
-      layerMats.forEach(item => {
+      layerMats.forEach((item, index) => {
+        item.color.set(clear ? '#bcd8e0' : jetPalette[index])
         item.transparent = clear
-        item.opacity = clear ? .5 : 1
-        item.roughness = flex ? .85 : clear ? .14 : .35
+        item.opacity = clear ? .78 : 1
+        item.roughness = flex ? .85 : clear ? .22 : .35
         item.needsUpdate = true
       })
-      layerMats[0].color.set(material.color)
+      if (!clear) layerMats[0].color.set(material.color)
       lastMaterial = s.material
     }
     const printing = s.phase === 'printing'
