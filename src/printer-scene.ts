@@ -26,6 +26,8 @@ export class PrinterScene {
   finishing = false
   lastPhase = ''
   pullback = 1
+  shift = 0
+  viewTarget = new THREE.Vector3()
   down = { x: 0, y: 0, id: -1 }
   ray = new THREE.Raycaster()
   pointer = new THREE.Vector2()
@@ -68,15 +70,16 @@ export class PrinterScene {
     this.scene.add(this.root)
     this.scene.updateMatrixWorld(true)
 
-    this.pullback = hostEl.clientWidth < 760 ? 1.36 : 1
+    this.camera.aspect = Math.max(.4, hostEl.clientWidth / Math.max(1, hostEl.clientHeight))
+    this.updateFraming()
     this.homeCamera()
     this.controls = new OrbitControls(this.camera, this.canvas)
-    this.controls.target.copy(this.machine.target)
+    this.controls.target.copy(this.viewTarget)
     this.controls.enableDamping = true
     this.controls.dampingFactor = .08
     this.controls.enablePan = false
     this.controls.minDistance = 4.2
-    this.controls.maxDistance = 11.5
+    this.controls.maxDistance = 18
     this.controls.minPolarAngle = .45
     this.controls.maxPolarAngle = 1.46
     this.controls.autoRotateSpeed = .7
@@ -177,8 +180,19 @@ export class PrinterScene {
   }
 
   homeCamera() {
-    this.camera.position.copy(this.machine.camera)
-      .sub(this.machine.target).multiplyScalar(this.pullback).add(this.machine.target)
+    const direction = this.machine.camera.clone().sub(this.machine.target)
+    this.camera.position.copy(this.viewTarget).addScaledVector(direction, this.pullback)
+  }
+
+  updateFraming() {
+    const width = Math.max(1, this.host.clientWidth)
+    const aspect = Math.max(.4, this.camera.aspect)
+    const narrow = width < 760
+    this.camera.fov = narrow ? 47 : 40
+    this.pullback = narrow ? 1.36 : Math.min(1.6, Math.max(1, 1.55 / aspect))
+    this.shift = narrow ? 0 : Math.max(0, 1.5 - aspect) * .6
+    this.camera.updateProjectionMatrix()
+    this.viewTarget.set(this.machine.target.x - this.shift, this.machine.target.y, this.machine.target.z)
   }
 
   resize() {
@@ -186,8 +200,11 @@ export class PrinterScene {
     const height = Math.max(1, this.host.clientHeight)
     this.renderer.setSize(width, height, false)
     this.camera.aspect = width / height
-    this.camera.fov = width < 760 ? 47 : 40
-    this.camera.updateProjectionMatrix()
+    this.updateFraming()
+    if (!this.lastPhase || this.lastPhase === 'intro' || this.lastPhase === 'done') {
+      this.homeCamera()
+      this.controls.target.copy(this.viewTarget)
+    }
   }
 
   tick = (now: number) => {
@@ -213,7 +230,7 @@ export class PrinterScene {
       }
       if (s.phase === 'done' || s.phase === 'intro') {
         this.homeCamera()
-        this.controls.target.copy(this.machine.target)
+        this.controls.target.copy(this.viewTarget)
       }
       this.controls.autoRotate = s.phase === 'printing'
       this.lastPhase = s.phase
