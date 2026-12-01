@@ -80,6 +80,7 @@ export class LabScene {
   lastInstalled = ''
   lastPower = 'off'
   disposed = false
+  uiObserver?: MutationObserver
   quality = 0
   slowFrames = 0
   slowEMA = 0
@@ -218,6 +219,8 @@ export class LabScene {
     window.addEventListener('resize', this.resize); this.resize()
     document.addEventListener('visibilitychange', this.visible)
     this.unsubscribe = lab.subscribe(() => this.syncSound())
+    this.uiObserver = new MutationObserver(() => { this.dirty = true })
+    this.uiObserver.observe(host, { childList: true, subtree: true })
     this.frame = requestAnimationFrame(this.animate)
     ;(window as unknown as { __SCHEMA__: unknown }).__SCHEMA__ = { read: () => this.diagnostics() }
   }
@@ -805,7 +808,7 @@ export class LabScene {
     if (s.phase === 'intro') { this.ambient.intensity = 1; this.sun.intensity = 3.2 } else { this.ambient.intensity = 1.6; this.sun.intensity = 2.2 }
     this.controls.update()
     const poweredNow = s.power !== 'off'
-    const animating = this.cameraMoving || !!this.drag || !!this.workDrag || !!this.wireDrag || this.highlightBox.visible || zonePulse || (poweredNow && !this.reduced) || s.power === 'booting'
+    const animating = this.cameraMoving || !!this.drag || !!this.workDrag || !!this.wireDrag || this.highlightBox.visible || zonePulse || (poweredNow && !this.reduced) || s.power === 'booting' || s.phase === 'arranging'
     const uiText = Number(document.documentElement.style.getPropertyValue('--ui-text')) || 1
     if (uiText !== this.lastUiText) { this.lastUiText = uiText; this.dirty = true }
     // Nothing on screen changes while the camera and the lab are at rest, so the
@@ -840,6 +843,7 @@ export class LabScene {
   }
   dispose() {
     this.disposed = true; cancelAnimationFrame(this.frame)
+    this.uiObserver?.disconnect()
     this.unsubscribe?.()
     sound.dispose()
     window.removeEventListener('resize', this.resize); window.removeEventListener('pointermove', this.move); window.removeEventListener('pointerup', this.up); window.removeEventListener('pointercancel', this.cancelPointer); window.removeEventListener('keydown', this.key)

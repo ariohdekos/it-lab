@@ -1,0 +1,268 @@
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import {
+  ArrowUpRight, Camera, Check, ChevronRight, HardDrive, Keyboard, Lightbulb, MemoryStick, Mic, Mouse, RotateCcw, Star, TriangleAlert
+} from 'lucide-react'
+import type { LucideIcon } from 'lucide-react'
+import { COPY_PERI, DEVICES, DEVICE_IDS } from './peri-config'
+import type { Device, DeviceId, DevicePart, DeviceVariant } from './peri-config'
+import { buildOrder, peri, readBest, stripOrder, variantOf, questionsOf } from './peri-state'
+import { PeriScene } from './peri-scene'
+import './peri.css'
+
+const usePeri = () => useSyncExternalStore(peri.subscribe, peri.get)
+const STEP_OF = { intro: 0, strip: 0, build: 1, test: 2, done: 3 } as const
+const DEVICE_ICONS: Record<DeviceId, LucideIcon> = {
+  mouse: Mouse, keyboard: Keyboard, webcam: Camera, mic: Mic, hdd: HardDrive, ssd: MemoryStick
+}
+
+function PartList({ parts, done, current, mode, onPick }: {
+  parts: DevicePart[]
+  done: string[]
+  current: string | null
+  mode: 'strip' | 'build'
+  onPick: (id: string) => void
+}) {
+  return (
+    <ol className="per-parts">
+      {parts.map((item, index) => {
+        const isDone = done.includes(item.id)
+        const isCurrent = item.id === current
+        return (
+          <li key={item.id} className={`${isDone ? 'done' : ''} ${isCurrent ? 'current' : ''}`}>
+            <button
+              type="button"
+              data-part={item.id}
+              disabled={!isCurrent}
+              onClick={() => onPick(item.id)}
+              aria-current={isCurrent ? 'step' : undefined}
+            >
+              <span className="per-part-index">{isDone ? <Check size={11}/> : String(index + 1).padStart(2, '0')}</span>
+              <span className="per-part-copy">
+                <b>{item.name}</b>
+                {isDone && <small>{item.role}</small>}
+                {isCurrent && <small>{mode === 'strip' ? 'Натисніть на деталь у моделі або тут' : 'Поверніть деталь на місце'}</small>}
+              </span>
+              {isCurrent && <ChevronRight size={15} className="per-part-go"/>}
+            </button>
+          </li>
+        )
+      })}
+    </ol>
+  )
+}
+
+function IntroFacts({ device, variant }: { device: Device; variant: DeviceVariant }) {
+  return (
+    <div className="per-facts">
+      <p className="per-principle"><span>{COPY_PERI.facts.principle}</span>{variant.principle}</p>
+      <div className="per-fact-row">
+        <span><b>{COPY_PERI.facts.use}</b>{device.use}</span>
+        <span><b>{COPY_PERI.facts.parts}</b>{variant.parts.length} деталей</span>
+      </div>
+      <p className="per-tip"><Lightbulb size={13}/><span><b>{COPY_PERI.facts.tip}.</b> {variant.fact}</span></p>
+    </div>
+  )
+}
+
+export function PeriLab() {
+  const s = usePeri()
+  const hostRef = useRef<HTMLDivElement>(null)
+  const [ready, setReady] = useState(false)
+  const [fallback, setFallback] = useState(false)
+  const device = DEVICES[s.device]
+  const variant = variantOf(device, s.variant)
+  const started = s.phase !== 'intro'
+  const step = STEP_OF[s.phase]
+  const parts = stripOrder(device, s.variant)
+  const order = s.phase === 'build' || s.phase === 'test' || s.phase === 'done'
+    ? buildOrder(device, s.variant)
+    : parts
+  const doneIds = s.phase === 'strip' ? s.strip : s.phase === 'intro' ? [] : s.build
+  const current = s.phase === 'strip' ? parts[s.strip.length]?.id ?? null
+    : s.phase === 'build' ? order[s.build.length]?.id ?? null
+    : null
+  const question = s.phase === 'test' ? questionsOf(device, s.variant)[s.answers.length] : null
+  const best = s.phase === 'done' ? readBest(s.device, s.variant) : null
+  const DeviceIcon = DEVICE_ICONS[s.device]
+
+  useEffect(() => {
+    const host = hostRef.current
+    if (!host) return
+    let scene: PeriScene | null = null
+    try {
+      scene = new PeriScene(host, peri.get().device, peri.get().variant)
+      setReady(true)
+      setFallback(false)
+    } catch { setFallback(true) }
+    return () => { scene?.dispose() }
+  }, [])
+
+  return (
+    <div className={`per phase-${s.phase} dev-${s.device} ${started ? 'started' : 'intro'}`}>
+      <main className="per-stage" ref={hostRef}/>
+
+      <header className="per-header">
+        <a className="brand" href="#/" aria-label={`${COPY_PERI.brand} — усі лабораторії`} title="Усі лабораторії">
+          <span className="brand-mark" aria-hidden><i/><i/><i/></span>
+          <span className="brand-name"><b>{COPY_PERI.brand}</b></span>
+        </a>
+        <div className="per-header-tools">
+          <span className="per-edition">{COPY_PERI.edition} / {device.name}</span>
+          {started && (
+            <button type="button" className="per-reset" onClick={() => peri.home()}>
+              <RotateCcw size={12}/>{COPY_PERI.reset}
+            </button>
+          )}
+          <a className="per-hub-link" href="#/">Лабораторії</a>
+        </div>
+      </header>
+
+      {!started && (
+        <section className="per-hero">
+          <div className="eyebrow"><span/>{COPY_PERI.hero.eyebrow}</div>
+          <h1>{COPY_PERI.hero.titleFirst} <em>{COPY_PERI.hero.titleEm}</em></h1>
+          <p>{COPY_PERI.hero.lead}</p>
+
+          <div className="per-devices" role="radiogroup" aria-label={COPY_PERI.hero.picker}>
+            {DEVICE_IDS.map(id => {
+              const item = DEVICES[id]
+              const Icon = DEVICE_ICONS[id]
+              return (
+                <button
+                  key={id} type="button" role="radio" aria-checked={s.device === id} data-device={id}
+                  className={s.device === id ? 'active' : ''} onClick={() => peri.selectDevice(id)}
+                  title={item.name}
+                >
+                  <Icon size={16}/><b>{item.name}</b><small>{item.tagline}</small>
+                </button>
+              )
+            })}
+          </div>
+
+          {device.variantLabel && (
+            <div className="per-variants" role="radiogroup" aria-label={device.variantLabel}>
+              {device.variants.map(item => (
+                <button
+                  key={item.id} type="button" role="radio" aria-checked={s.variant === item.id} data-variant={item.id}
+                  className={s.variant === item.id ? 'active' : ''} onClick={() => peri.selectVariant(item.id)}
+                >
+                  {item.name}
+                </button>
+              ))}
+            </div>
+          )}
+
+          <div className="per-device-lead">
+            <span className="per-device-icon"><DeviceIcon size={18}/></span>
+            <div>
+              <b>{device.name} · {variant.short}</b>
+              <small>{variant.tagline}</small>
+            </div>
+          </div>
+
+          <IntroFacts device={device} variant={variant}/>
+
+          <button className="start-button" data-start type="button" onClick={() => peri.start()} disabled={!ready || fallback}>
+            <span>{COPY_PERI.hero.start}</span><ArrowUpRight size={18}/>
+          </button>
+          <p className="per-hero-note">{COPY_PERI.hero.note}</p>
+          {fallback && <p className="per-fallback" role="alert">{COPY_PERI.fallback}</p>}
+        </section>
+      )}
+
+      {started && (
+        <aside className="per-rail" aria-label="Етапи лабораторії">
+          <h1 className="per-sr-only">{device.name}: розберіть, зберіть і перевірте пристрій</h1>
+          <ol className="per-steps">
+            {COPY_PERI.steps.map((label, index) => (
+              <li key={label} className={`${step === index ? 'active' : ''} ${step > index ? 'done' : ''}`} aria-current={step === index ? 'step' : undefined}>
+                <i>{step > index ? <Check size={10}/> : String(index + 1).padStart(2, '0')}</i>{label}
+              </li>
+            ))}
+          </ol>
+
+          {(s.phase === 'strip' || s.phase === 'build') && (
+            <div className="per-card" data-phase={s.phase} data-device={s.device} data-variant={s.variant}>
+              <div className="per-card-head">
+                <span className="per-chip">{s.phase === 'strip' ? 'Розбір' : 'Збирання'}</span>
+                <span className="per-count">
+                  {s.phase === 'strip' ? COPY_PERI.strip.progress(s.strip.length, parts.length) : COPY_PERI.build.progress(s.build.length, parts.length)}
+                </span>
+              </div>
+              <h2>{s.phase === 'strip' ? COPY_PERI.strip.title : COPY_PERI.build.title}</h2>
+              <p>{s.phase === 'strip' ? COPY_PERI.strip.text : COPY_PERI.build.text}</p>
+              {current && (
+                <p className="per-target">
+                  <span>{s.phase === 'strip' ? COPY_PERI.strip.target : COPY_PERI.build.target}</span>
+                  <b>{parts.find(item => item.id === current)?.name}</b>
+                </p>
+              )}
+              <div className="per-progress" aria-hidden><i style={{ width: `${doneIds.length / parts.length * 100}%` }}/></div>
+              <PartList
+                parts={order} done={doneIds} current={current} mode={s.phase}
+                onPick={id => peri.pick(id)}
+              />
+              <p className="per-model-hint"><Mouse size={12}/> Те саме можна зробити кліком по 3D-моделі.</p>
+            </div>
+          )}
+
+          {s.phase === 'test' && question && (
+            <div className="per-card per-test" data-phase="test" data-device={s.device} data-variant={s.variant}>
+              <div className="per-card-head">
+                <span className="per-chip">Перевірка</span>
+                <span className="per-count">{COPY_PERI.test.question(s.answers.length, questionsOf(device, s.variant).length)}</span>
+              </div>
+              <h2>{COPY_PERI.test.title}</h2>
+              <p className="per-test-line"><span className="per-live"/>{variant.testLine}</p>
+              <div className="per-progress" aria-hidden><i style={{ width: `${s.answers.length / questionsOf(device, s.variant).length * 100}%` }}/></div>
+              <div className="per-question">
+                <p>{question.text}</p>
+                <div className="per-answers" role="group" aria-label={question.text}>
+                  {question.options.map((option, index) => (
+                    <button key={option} type="button" data-answer={index} onClick={() => peri.answer(index)}>
+                      <span>{String.fromCharCode(65 + index)}</span>{option}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <p className="per-model-hint"><TriangleAlert size={12}/> Помилка віднімає бали, але відповідь можна змінити.</p>
+            </div>
+          )}
+
+          {s.phase === 'done' && (
+            <div className="per-card per-done" data-done>
+              <div className="eyebrow"><span/>{COPY_PERI.done.eyebrow}</div>
+              <h2>{device.name} · {variant.short}</h2>
+              <p>{variant.fact}</p>
+              <div className="per-result">
+                <span className="per-stars" role="img" aria-label={`${s.stars} із 3 зірок`}>{[0, 1, 2].map(i => <Star key={i} size={16} aria-hidden className={i < s.stars ? 'on' : ''}/>)}</span>
+                <b>{s.score}</b><small>{COPY_PERI.done.score}</small>
+              </div>
+              <div className="per-result-meta">
+                <span>{COPY_PERI.done.meta}</span>
+                <span>{(s.slips + s.answers.length) > 0 ? `${s.slips} помилок` : 'Без помилок'}</span>
+              </div>
+              {best && <p className="per-best">{COPY_PERI.done.best(best.score)}</p>}
+              <div className="per-done-actions">
+                <button className="per-action" type="button" onClick={() => peri.restart()}>
+                  <RotateCcw size={15}/>{COPY_PERI.done.again}
+                </button>
+                <button className="per-link-button" type="button" data-switch onClick={() => peri.home()}>{COPY_PERI.done.switch}</button>
+                <a className="per-link-button" href="#/">{COPY_PERI.done.hub}</a>
+              </div>
+            </div>
+          )}
+
+          {s.notice && s.phase !== 'done' && (
+            <p className={`per-notice ${s.notice.kind}`} role="status" aria-live="polite">{s.notice.text}</p>
+          )}
+        </aside>
+      )}
+
+      <footer className="per-footer">
+        <span>{COPY_PERI.footer.left}</span>
+        <span>{COPY_PERI.footer.right}</span>
+      </footer>
+    </div>
+  )
+}

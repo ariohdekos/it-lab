@@ -5,6 +5,8 @@ import { BRIEFS, briefById, briefKit, budgetOf, build, evaluate, totalPrice } fr
 import type { Picks } from '../src/brief.ts'
 import { canPrint, inRange, initialPrinterState, printSeconds, printer, scoreFor, starsFor } from '../src/printer-state.ts'
 import { TECH_IDS, TECHNOLOGIES } from '../src/printer-config.ts'
+import { buildOrder, initialPeriState, nextBuildPart, nextStripPart, peri, questionsOf, scoreFor as periScore, starsFor as periStars, stripOrder } from '../src/peri-state.ts'
+import { DEVICES, DEVICE_IDS } from '../src/peri-config.ts'
 import type { LabState } from '../src/state.ts'
 import type { PartId } from '../src/config.ts'
 
@@ -378,4 +380,93 @@ for (const id of TECH_IDS) {
 }
 printer.reset()
 
-console.log('Rules passed: slot distance, orientation, dependencies, panel interlock, port compatibility, workplace zones, power requirements, duplicate operations and stale epochs.\nDifficulty modes passed: control timer, error counting, hidden hints, training without timer, hint reset.\nGamification passed: points and combo, mistake penalty, mission progression and bonus, stars, teardown run scoring.\nKits passed: mini clearance rule, variant slot and size, installed-part locks, reset persistence and incompatible draft rejection.\nBrief passed: budget tiers, catalogue totals, socket/memory/clearance/PSU validation, need fit, over-budget verdict, kit mapping and one-time reward.\nPrinter passed: six technologies, material presets, FDM leveling and temperature guard, prep tasks, print runs, scoring and stars.')
+// Peripherals lab: every device keeps the same strip -> build -> test cycle.
+peri.reset()
+assert.equal(peri.get().phase, 'intro')
+assert.equal(peri.get().device, 'mouse')
+assert.equal(peri.get().variant, 'ball')
+assert.equal(peri.selectVariant('nope'), false)
+assert.equal(peri.selectVariant('laser'), true)
+assert.equal(peri.get().variant, 'laser')
+assert.equal(peri.selectDevice('keyboard'), true)
+assert.equal(peri.get().variant, 'membrane')
+assert.equal(peri.selectVariant('mechanical'), true)
+assert.equal(peri.start(), true)
+assert.equal(peri.selectDevice('mouse'), false)
+assert.equal(peri.get().phase, 'strip')
+
+const keyboard = DEVICES.keyboard
+const mechanical = keyboard.variants.find(variant => variant.id === 'mechanical')!
+assert.equal(mechanical.parts.length, 6)
+assert.equal(questionsOf(keyboard, 'mechanical').length, 2)
+// A wrong part costs a slip but does not advance the order.
+assert.equal(peri.pick(mechanical.parts[1].id), false)
+assert.equal(peri.get().slips, 1)
+assert.equal(peri.get().strip.length, 0)
+for (const part of mechanical.parts) {
+  assert.equal(peri.pick(part.id), true)
+}
+assert.equal(peri.get().phase, 'build')
+assert.deepEqual(buildOrder(keyboard, 'mechanical').map(part => part.id), [...mechanical.parts].reverse().map(part => part.id))
+// Reversed assembly order: the first stripped part is now built last.
+assert.equal(peri.pick(mechanical.parts[0].id), false)
+assert.equal(peri.get().slips, 2)
+for (const part of buildOrder(keyboard, 'mechanical')) {
+  assert.equal(peri.pick(part.id), true)
+}
+assert.equal(peri.get().phase, 'test')
+for (const question of questionsOf(keyboard, 'mechanical')) {
+  const wrong = (question.answer + 1) % 3
+  assert.equal(peri.answer(wrong), false)
+  assert.equal(peri.get().phase, 'test')
+  assert.equal(peri.answer(question.answer), true)
+}
+assert.equal(peri.get().phase, 'done')
+assert.equal(peri.get().slips, 4)
+assert.equal(peri.get().score, 80)
+assert.equal(peri.get().stars, 1)
+assert.equal(periScore(0), 100)
+assert.equal(periStars(0), 3)
+assert.equal(periStars(2), 2)
+assert.equal(periStars(7), 1)
+// Restart keeps the choice but clears progress.
+peri.restart()
+assert.equal(peri.get().phase, 'strip')
+assert.equal(peri.get().slips, 0)
+assert.equal(peri.get().strip.length, 0)
+peri.home()
+assert.equal(peri.get().phase, 'intro')
+assert.equal(peri.get().device, 'keyboard')
+assert.equal(peri.get().variant, 'mechanical')
+
+// Every device and variant completes a clean run with three stars.
+for (const id of DEVICE_IDS) {
+  peri.reset()
+  if (peri.get().device !== id) assert.equal(peri.selectDevice(id), true)
+  for (const variant of DEVICES[id].variants) {
+    assert.equal(peri.selectVariant(variant.id), true)
+    assert.equal(peri.get().variant, variant.id)
+    assert(variant.parts.length >= 5)
+    assert.equal(questionsOf(DEVICES[id], variant.id).length, 2)
+    assert.equal(peri.start(), true)
+    assert.equal(peri.get().phase, 'strip')
+    assert.equal(nextStripPart(peri.get()), variant.parts[0].id)
+    for (const part of variant.parts) assert.equal(peri.pick(part.id), true)
+    assert.equal(peri.get().phase, 'build')
+    assert.equal(nextBuildPart(peri.get()), buildOrder(DEVICES[id], variant.id)[0].id)
+    for (const part of buildOrder(DEVICES[id], variant.id)) assert.equal(peri.pick(part.id), true)
+    assert.equal(peri.get().phase, 'test')
+    for (const question of questionsOf(DEVICES[id], variant.id)) assert.equal(peri.answer(question.answer), true)
+    assert.equal(peri.get().phase, 'done')
+    assert.equal(peri.get().score, 100)
+    assert.equal(peri.get().stars, 3)
+    assert.equal(peri.get().slips, 0)
+    peri.home()
+    assert.equal(peri.get().phase, 'intro')
+  }
+}
+assert.equal(initialPeriState('hdd').variant, 'hdd35')
+assert.equal(initialPeriState().device, 'mouse')
+peri.reset()
+
+console.log('Rules passed: slot distance, orientation, dependencies, panel interlock, port compatibility, workplace zones, power requirements, duplicate operations and stale epochs.\nDifficulty modes passed: control timer, error counting, hidden hints, training without timer, hint reset.\nGamification passed: points and combo, mistake penalty, mission progression and bonus, stars, teardown run scoring.\nKits passed: mini clearance rule, variant slot and size, installed-part locks, reset persistence and incompatible draft rejection.\nBrief passed: budget tiers, catalogue totals, socket/memory/clearance/PSU validation, need fit, over-budget verdict, kit mapping and one-time reward.\nPrinter passed: six technologies, material presets, FDM leveling and temperature guard, prep tasks, print runs, scoring and stars.\nPeripherals passed: six devices and their variants, ordered disassembly and reversed assembly, mistakes, quiz, scoring, stars, restart, home and clean runs.')

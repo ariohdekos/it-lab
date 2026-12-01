@@ -19,6 +19,7 @@ import { SystemPanel } from './system'
 import { BriefDialog } from './brief-dialog'
 import { Hub } from './hub'
 import { PrinterLab } from './printer-lab'
+import { PeriLab } from './peri-lab'
 import './style.css'
 
 const WORK_ICONS: Record<WorkId, LucideIcon> = {
@@ -853,10 +854,12 @@ function Root() {
   useEffect(() => {
     document.title = route === 'pc' ? 'Архітектура ПК — ІТ-лабораторія'
       : route === 'printer' ? '3D-принтер — ІТ-лабораторія'
+      : route === 'peripherals' ? 'Периферія та накопичувачі — ІТ-лабораторія'
       : 'ІТ-лабораторія — інтерактивні 3D-лабораторії'
   }, [route])
   if (route === 'pc') return <PcLab/>
   if (route === 'printer') return <PrinterLab/>
+  if (route === 'peripherals') return <PeriLab/>
   return <Hub/>
 }
 

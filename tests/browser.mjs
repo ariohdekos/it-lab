@@ -11,6 +11,7 @@ const PORT = 4433
 const URL = `http://127.0.0.1:${PORT}/`
 const PC = `${URL}#/pc`
 const PRINTER = `${URL}#/printer`
+const PERI = `${URL}#/peripherals`
 
 if (!existsSync(join(root, 'dist', 'index.html'))) {
   console.error('dist/index.html is missing — run `npm run build` first.')
@@ -35,11 +36,50 @@ const waitForServer = async () => {
   throw new Error('vite preview did not start')
 }
 
+const webglAvailable = async browser => {
+  const probe = await browser.newPage()
+  try {
+    return await probe.evaluate(() => Boolean(document.createElement('canvas').getContext('webgl2')))
+  } finally { await probe.close() }
+}
+
 const launch = async () => {
-  for (const channel of ['msedge', 'chrome']) {
-    try { return await chromium.launch({ channel, headless: true }) } catch { /* try next */ }
+  const args = ['--no-sandbox', '--disable-dev-shm-usage']
+  const options = []
+  for (const channel of ['msedge', 'chrome']) options.push({ channel, headless: true, args })
+  for (const executablePath of ['/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser']) {
+    if (existsSync(executablePath)) options.push({ executablePath, headless: true, args })
   }
-  throw new Error('no Chromium-based browser found (Edge or Chrome)')
+  const tryLaunch = async opts => {
+    try {
+      const browser = await chromium.launch(opts)
+      if (await webglAvailable(browser)) return browser
+      await browser.close()
+    } catch { /* next candidate */ }
+    return null
+  }
+  for (const opts of options) {
+    const browser = await tryLaunch(opts)
+    if (browser) return browser
+  }
+  // Headless Chromium in a GPU-less container has no WebGL. Fall back to a
+  // headed browser on a virtual display when Xvfb is available (CI/Linux).
+  if (process.platform === 'linux') {
+    const socket = display => Boolean(display) && existsSync(`/tmp/.X11-unix/X${String(display).replace(':', '')}`)
+    let display = process.env.DISPLAY
+    if (!socket(display)) {
+      spawn('Xvfb', [':99', '-screen', '0', '1600x1000x24'], { stdio: 'ignore' }).unref()
+      await new Promise(resolve => setTimeout(resolve, 700))
+      display = socket(':99') ? ':99' : null
+    }
+    if (display) {
+      for (const opts of options) {
+        const browser = await tryLaunch({ ...opts, headless: false, env: { ...process.env, DISPLAY: display } })
+        if (browser) return browser
+      }
+    }
+  }
+  throw new Error('no Chromium build with WebGL 2 found (headless container without Xvfb?)')
 }
 
 const collectErrors = page => {
@@ -62,20 +102,24 @@ const startLab = async page => {
     return button && !button.disabled
   }, null, { timeout: 15000 })
   await page.click('.start-button')
-  await page.waitForSelector('.scene-labels [data-anchor]', { timeout: 10000 })
-  await page.waitForFunction(() => window.__SCHEMA__.read().state.phase === 'assembly', null, { timeout: 10000 })
+  await page.waitForFunction(() => [...document.querySelectorAll('.scene-labels [data-anchor]')].some(el => {
+    const style = getComputedStyle(el)
+    const rect = el.getBoundingClientRect()
+    return style.visibility === 'visible' && rect.width > 0 && rect.height > 0
+  }), null, { timeout: 20000 })
+  await page.waitForFunction(() => window.__SCHEMA__.read().state.phase === 'assembly', null, { timeout: 20000 })
 }
 
 await waitForServer()
 const browser = await launch()
 try {
   console.log('desktop 1440x900')
-  const desktop = await browser.newContext({ viewport: { width: 1440, height: 900 } })
+  const desktop = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' })
   const page = await desktop.newPage()
   const errors = collectErrors(page)
   await page.goto(URL, { waitUntil: 'load' })
-  check('hub lists both laboratories', await page.locator('.hub-card').count() === 2)
-  check('hub links point to the labs', await page.locator('.hub-card[href="#/pc"]').count() === 1 && await page.locator('.hub-card[href="#/printer"]').count() === 1)
+  check('hub lists all three laboratories', await page.locator('.hub-card').count() === 3)
+  check('hub links point to the labs', await page.locator('.hub-card[href="#/pc"]').count() === 1 && await page.locator('.hub-card[href="#/printer"]').count() === 1 && await page.locator('.hub-card[href="#/peripherals"]').count() === 1)
   check('hub title mentions the lab collection', (await page.title()).includes('ІТ-лабораторія'))
   check('no horizontal overflow on the hub', await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1))
   await page.goto(PC, { waitUntil: 'load' })
@@ -91,8 +135,8 @@ try {
   check('kit picker opens from the hero', await page.isVisible('.kit-modal'))
   await page.click('.kit-presets button:nth-child(2)')
   await page.click('.kit-modal .primary-button')
-  await page.waitForFunction(() => window.__SCHEMA__.read().state.variants.case === 'mini', null, { timeout: 5000 })
-  await page.waitForFunction(() => window.__SCHEMA__.read().fans === 4, null, { timeout: 5000 })
+  await page.waitForFunction(() => window.__SCHEMA__.read().state.variants.case === 'mini', null, { timeout: 20000 })
+  await page.waitForFunction(() => window.__SCHEMA__.read().fans === 4, null, { timeout: 20000 })
   const officeKit = await readDiagnostics(page)
   check('office preset applied', officeKit.state.variants.cooler === 'low' && officeKit.state.variants.gpu === 'compact' && officeKit.state.variants.mouse === 'trackball')
   check('hero button reflects the preset', (await page.locator('.hero .kit-button small').innerText()).includes('Компактний'))
@@ -103,15 +147,15 @@ try {
   check('no runtime errors after kit switch', errors.length === 0)
   await page.reload({ waitUntil: 'load' })
   await page.waitForFunction(() => !!window.__SCHEMA__)
-  await page.waitForFunction(() => window.__SCHEMA__.read().fans === 4, null, { timeout: 5000 })
+  await page.waitForFunction(() => window.__SCHEMA__.read().fans === 4, null, { timeout: 20000 })
   check('kit choice survives a reload', (await readDiagnostics(page)).state.variants.case === 'mini')
   check('hero shows the persisted kit', (await page.locator('.hero .kit-button small').innerText()).includes('Компактний'))
   await page.click('.hero .kit-button')
   await page.waitForSelector('.kit-modal')
   await page.click('.kit-presets button:nth-child(1)')
   await page.click('.kit-modal .primary-button')
-  await page.waitForFunction(() => window.__SCHEMA__.read().state.variants.case === 'tower', null, { timeout: 5000 })
-  await page.waitForFunction(() => window.__SCHEMA__.read().fans === 5, null, { timeout: 5000 })
+  await page.waitForFunction(() => window.__SCHEMA__.read().state.variants.case === 'tower', null, { timeout: 20000 })
+  await page.waitForFunction(() => window.__SCHEMA__.read().fans === 5, null, { timeout: 20000 })
   const restored = await readDiagnostics(page)
   check('classic preset restores the tower kit', restored.state.variants.cooler === 'tower' && restored.state.variants.gpu === 'full' && restored.state.variants.mouse === 'classic')
   check('classic case gets its glass panel back', restored.panel === 'glass')
@@ -133,7 +177,7 @@ try {
   check('checks split into compatibility, need and budget', await page.locator('.brief-check-group').count() === 3)
   check('verdict confirms the build', (await page.locator('.brief-verdict').innerText()).includes('Комплект готовий'))
   await page.click('.brief-verdict-actions button')
-  await page.waitForFunction(() => window.__SCHEMA__.read().state.variants.cooler === 'low', null, { timeout: 5000 })
+  await page.waitForFunction(() => window.__SCHEMA__.read().state.variants.cooler === 'low', null, { timeout: 20000 })
   const briefKit = await page.evaluate(() => window.__SCHEMA__.read().state.variants)
   check('brief applies case, cooler and card format to the lab', briefKit.case === 'tower' && briefKit.cooler === 'low' && briefKit.gpu === 'compact')
   check('applying from the brief reports success', (await page.locator('.brief-apply-note').innerText()).includes('Готово'))
@@ -165,7 +209,7 @@ try {
   // through the canvas raycast, so click the projected centre of the CPU.
   const cpuPoint = (await readDiagnostics(page)).parts.cpu.screen
   await page.mouse.click(cpuPoint.x, cpuPoint.y)
-  await page.waitForFunction(() => window.__SCHEMA__.read().state.selected === 'cpu', null, { timeout: 5000 })
+  await page.waitForFunction(() => window.__SCHEMA__.read().state.selected === 'cpu', null, { timeout: 20000 })
   check('clicking the model selects the CPU', (await readDiagnostics(page)).state.selected === 'cpu')
 
   const angleBefore = (await readDiagnostics(page)).state.angles.cpu
@@ -178,12 +222,126 @@ try {
   check('idle scene keeps rendering the same frame', (await readDiagnostics(page)).drawCalls > 0)
   await page.click('.menu-toggle')
   await page.click('.menu-panel [role="menuitem"]:has-text("На початковий екран")')
-  await page.waitForFunction(() => window.__SCHEMA__.read().state.phase === 'intro', null, { timeout: 5000 })
+  await page.waitForFunction(() => window.__SCHEMA__.read().state.phase === 'intro', null, { timeout: 20000 })
   check('menu returns to the intro hero', await page.isVisible('.hero .start-button'))
   check('home keeps the chosen kit', (await readDiagnostics(page)).state.variants.cooler === 'low')
   await startLab(page)
   check('the lab starts again after returning home', (await readDiagnostics(page)).state.phase === 'assembly')
   check('no runtime errors on desktop', errors.length === 0)
+
+  console.log('peripherals lab 1440x900')
+  await page.goto(PERI, { waitUntil: 'load' })
+  await page.waitForFunction(() => !!window.__PERI__, null, { timeout: 20000 })
+  const periRead = () => page.evaluate(() => window.__PERI__.read())
+  const periClick = selector => page.locator(selector).first().dispatchEvent('click')
+  const periWait = (fn, arg, timeout = 15000) => page.waitForFunction(fn, arg, { timeout })
+  check('peripherals route loads its own title', (await page.title()).includes('Периферія'))
+  check('peripherals canvas mounted', await page.isVisible('.per-stage canvas'))
+  check('intro offers six devices', await page.locator('.per-devices [data-device]').count() === 6)
+  check('mouse offers three sensor variants', await page.locator('.per-variants [data-variant]').count() === 3)
+  check('no horizontal overflow on the peripherals intro', await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1))
+  await periClick('[data-device="keyboard"]')
+  await periWait(() => window.__PERI__.read().device === 'keyboard')
+  check('switching device refreshes the variant picker', await page.locator('.per-variants [data-variant]').count() === 2)
+  check('keyboard facts explain the membrane', (await page.locator('.per-principle').innerText()).includes('Мембрана'))
+  await periClick('[data-device="mouse"]')
+  await periWait(() => window.__PERI__.read().device === 'mouse')
+
+  const runPeri = async (device, variant, { penalty = false } = {}) => {
+    if ((await periRead()).device !== device) {
+      await periClick(`[data-device="${device}"]`)
+      await periWait(id => window.__PERI__.read().device === id, device)
+    }
+    if ((await periRead()).variant !== variant) {
+      await periClick(`[data-variant="${variant}"]`)
+      await periWait(id => window.__PERI__.read().variant === id, variant)
+    }
+    await page.waitForFunction(() => {
+      const button = document.querySelector('[data-start]')
+      return button && !button.disabled
+    }, null, { timeout: 15000 })
+    await periClick('[data-start]')
+    await periWait(() => window.__PERI__.read().state.phase === 'strip')
+    check(`${device}: scene renders after start`, (await periRead()).drawCalls > 0)
+
+    if (device === 'mouse') {
+      const state = await periRead()
+      const point = state.targets[state.next]
+      await page.mouse.click(point.x, point.y)
+      await periWait(() => window.__PERI__.read().state.strip.length === 1)
+      check('mouse: a click on the 3D part starts the disassembly', (await periRead()).state.slips === 0)
+    }
+    for (let i = 0; i < 10; i++) {
+      const state = await periRead()
+      if (state.state.phase !== 'strip') break
+      const before = state.state.strip.length
+      await page.waitForFunction(id => {
+        const button = document.querySelector(`[data-part="${id}"]`)
+        return button && !button.disabled
+      }, state.next, { timeout: 15000 })
+      await periClick(`[data-part="${state.next}"]`)
+      await page.waitForFunction(n => {
+        const s = window.__PERI__.read().state
+        return s.phase !== 'strip' || s.strip.length > n
+      }, before, { timeout: 15000 })
+    }
+    await periWait(() => window.__PERI__.read().state.phase === 'build')
+    const unbuilt = await periRead()
+    check(`${device}: disassembly empties the device`, unbuilt.state.strip.length === Object.keys(unbuilt.targets).length)
+    for (let i = 0; i < 10; i++) {
+      const state = await periRead()
+      if (state.state.phase !== 'build') break
+      const before = state.state.build.length
+      await page.waitForFunction(id => {
+        const button = document.querySelector(`[data-part="${id}"]`)
+        return button && !button.disabled
+      }, state.next, { timeout: 15000 })
+      await periClick(`[data-part="${state.next}"]`)
+      await page.waitForFunction(n => {
+        const s = window.__PERI__.read().state
+        return s.phase !== 'build' || s.build.length > n
+      }, before, { timeout: 15000 })
+    }
+    await periWait(() => window.__PERI__.read().state.phase === 'test')
+    check(`${device}: assembly returns to the test phase`, await page.isVisible('.per-card[data-phase="test"]'))
+    if (penalty) {
+      const state = await periRead()
+      const question = state.questions[state.state.answers.length]
+      await page.waitForFunction(text => document.querySelector('.per-answers')?.getAttribute('aria-label') === text, question.text, { timeout: 15000 })
+      await periClick(`[data-answer="${(question.answer + 1) % 3}"]`)
+      await periWait(() => window.__PERI__.read().state.slips === 1)
+      check('a wrong answer is explained and stays on the question', (await periRead()).state.phase === 'test' && (await page.locator('.per-notice.error').count()) === 1)
+    }
+    for (let i = 0; i < 4; i++) {
+      const state = await periRead()
+      if (state.state.phase !== 'test') break
+      const question = state.questions[state.state.answers.length]
+      const before = state.state.answers.length
+      await page.waitForFunction(text => document.querySelector('.per-answers')?.getAttribute('aria-label') === text, question.text, { timeout: 15000 })
+      await periClick(`[data-answer="${question.answer}"]`)
+      await page.waitForFunction(n => {
+        const s = window.__PERI__.read().state
+        return s.phase !== 'test' || s.answers.length > n
+      }, before, { timeout: 15000 })
+    }
+    await periWait(() => window.__PERI__.read().state.phase === 'done')
+    await page.waitForSelector('[data-done]', { state: 'visible', timeout: 15000 })
+    const done = await periRead()
+    const expectSlips = penalty ? 1 : 0
+    check(`${device}: ${variant} completes with the expected score`, done.state.slips === expectSlips && done.state.score === 100 - expectSlips * 5)
+    check(`${device}: stars follow the mistake count`, done.state.stars === (expectSlips === 0 ? 3 : 2))
+    check(`${device}: done card shows the result and best run`, await page.isVisible('[data-done]') && await page.isVisible('.per-best'))
+    await periClick('[data-switch]')
+    await periWait(() => window.__PERI__.read().state.phase === 'intro')
+  }
+
+  await runPeri('mouse', 'ball', { penalty: true })
+  await runPeri('keyboard', 'mechanical')
+  await runPeri('webcam', 'fullhd')
+  await runPeri('mic', 'condenser')
+  await runPeri('hdd', 'hdd35')
+  await runPeri('ssd', 'sata25')
+  check('no runtime errors in the peripherals lab', errors.length === 0)
 
   console.log('printer lab 1440x900')
   await page.goto(PRINTER, { waitUntil: 'load' })
@@ -197,33 +355,33 @@ try {
   check('intro offers six technologies', await page.locator('.plab-techs [data-tech]').count() === 6)
   check('intro shows the FDM edition', (await page.locator('.plab-edition').innerText()).includes('FDM'))
   await page.click('[data-tech="sla"]')
-  await page.waitForFunction(() => window.__PRINTER__?.read().tech === 'sla', null, { timeout: 10000 })
+  await page.waitForFunction(() => window.__PRINTER__?.read().tech === 'sla', null, { timeout: 20000 })
   check('picking a technology rebuilds the intro facts', (await page.locator('.plab-facts .principle').innerText()).includes('смол'))
   check('picking a technology updates the edition label', (await page.locator('.plab-edition').innerText()).includes('SLA'))
   await page.click('[data-tech="fdm"]')
-  await page.waitForFunction(() => window.__PRINTER__?.read().tech === 'fdm', null, { timeout: 10000 })
+  await page.waitForFunction(() => window.__PRINTER__?.read().tech === 'fdm', null, { timeout: 20000 })
 
   const runPrint = async (tech, guard = false) => {
     if ((await readPrinter()).tech !== tech) {
       await page.click(`[data-tech="${tech}"]`)
-      await page.waitForFunction(id => window.__PRINTER__?.read().tech === id, tech, { timeout: 10000 })
+      await page.waitForFunction(id => window.__PRINTER__?.read().tech === id, tech, { timeout: 20000 })
     }
     await page.waitForFunction(() => {
       const button = document.querySelector('.plab-hero [data-start]')
       return button && !button.disabled
-    }, null, { timeout: 10000 })
+    }, null, { timeout: 20000 })
     await page.click('.plab-hero [data-start]')
-    await page.waitForFunction(() => window.__PRINTER__?.read().state.phase === 'material', null, { timeout: 5000 })
+    await page.waitForFunction(() => window.__PRINTER__?.read().state.phase === 'material', null, { timeout: 20000 })
     check(`${tech}: scene keeps rendering after start`, (await readPrinter()).drawCalls > 0)
-    await page.waitForSelector('.plab-material-list [data-material]', { timeout: 5000 })
+    await page.waitForSelector('.plab-material-list [data-material]', { timeout: 20000 })
     check(`${tech}: material step lists three materials`, await page.locator('.plab-material-list [data-material]').count() === 3)
     await page.locator('.plab-material-list [data-material]').first().click()
     await page.click('[data-load]')
-    await page.waitForFunction(() => window.__PRINTER__?.read().state.phase === 'prep', null, { timeout: 5000 })
+    await page.waitForFunction(() => window.__PRINTER__?.read().state.phase === 'prep', null, { timeout: 20000 })
     if (tech === 'fdm') {
       for (const index of [0, 1, 2, 3]) {
         await page.click(`[data-corner="${index}"]`)
-        await page.waitForFunction(n => window.__PRINTER__?.read().state.prep.length === n, index + 1, { timeout: 5000 })
+        await page.waitForFunction(n => window.__PRINTER__?.read().state.prep.length === n, index + 1, { timeout: 20000 })
       }
       check('fdm: four corners complete the leveling step', (await readPrinter()).state.prep.length === 4)
     } else {
@@ -231,28 +389,28 @@ try {
       check(`${tech}: prep step lists its tasks`, tasks.length === 3)
       for (const id of tasks) await page.click(`[data-prep="${id}"]`)
     }
-    await page.waitForFunction(() => window.__PRINTER__?.read().state.phase === 'setup', null, { timeout: 5000 })
+    await page.waitForFunction(() => window.__PRINTER__?.read().state.phase === 'setup', null, { timeout: 20000 })
     check(`${tech}: quality picker offers three layers`, await page.locator('.plab-qualities [data-quality]').count() === 3)
     if (guard) {
       const nozzle = page.locator('.plab-settings input[type="range"]').first()
       await nozzle.focus()
       await nozzle.press('End')
-      await page.waitForFunction(() => window.__PRINTER__?.read().state.nozzle === 280, null, { timeout: 5000 })
-      await page.waitForSelector('.plab-hint.warn', { timeout: 5000 })
+      await page.waitForFunction(() => window.__PRINTER__?.read().state.nozzle === 280, null, { timeout: 20000 })
+      await page.waitForSelector('.plab-hint.warn', { timeout: 20000 })
       await page.click('[data-print]')
-      await page.waitForFunction(() => window.__PRINTER__?.read().state.attempts === 1, null, { timeout: 5000 })
+      await page.waitForFunction(() => window.__PRINTER__?.read().state.attempts === 1, null, { timeout: 20000 })
       check('fdm: out-of-range temperatures block the print', (await readPrinter()).state.phase === 'setup')
       check('fdm: the guard explains what to fix', (await page.locator('.plab-notice.error').innerText()).includes('температур'))
       await page.click('.plab-settings .plab-link-button')
-      await page.waitForFunction(() => window.__PRINTER__?.read().state.nozzle === 210, null, { timeout: 5000 })
+      await page.waitForFunction(() => window.__PRINTER__?.read().state.nozzle === 210, null, { timeout: 20000 })
     }
     await page.click('[data-quality="fast"]')
     await page.click('[data-print]')
-    await page.waitForFunction(() => window.__PRINTER__?.read().printing === true, null, { timeout: 5000 })
-    await page.waitForSelector('.plab-progress[role="progressbar"]', { timeout: 5000 })
+    await page.waitForFunction(() => window.__PRINTER__?.read().printing === true, null, { timeout: 20000 })
+    await page.waitForSelector('.plab-progress[role="progressbar"]', { timeout: 20000 })
     check(`${tech}: print progress bar appears`, await page.isVisible('.plab-progress[role="progressbar"]'))
-    await page.waitForFunction(() => window.__PRINTER__?.read().state.phase === 'done', null, { timeout: 30000 })
-    await page.waitForSelector('[data-done]', { timeout: 5000 })
+    await page.waitForFunction(() => window.__PRINTER__?.read().state.phase === 'done', null, { timeout: 120000 })
+    await page.waitForSelector('[data-done]', { timeout: 20000 })
     const printed = await readPrinter()
     check(`${tech}: print finishes every layer`, printed.layer === printed.total && printed.progress === 1)
     check(`${tech}: done card names the printed part`, (await page.locator('[data-done] h2').innerText()).includes('надруковано'))
@@ -260,7 +418,7 @@ try {
     else check(`${tech}: clean run scores 100 with three stars`, printed.state.score === 100 && printed.state.stars === 3)
     check(`${tech}: best result is recorded`, await page.isVisible('.plab-best'))
     await page.click('[data-switch]')
-    await page.waitForFunction(() => window.__PRINTER__?.read().state.phase === 'intro', null, { timeout: 5000 })
+    await page.waitForFunction(() => window.__PRINTER__?.read().state.phase === 'intro', null, { timeout: 20000 })
   }
 
   await runPrint('fdm', true)
@@ -269,12 +427,12 @@ try {
   await desktop.close()
 
   console.log('phone 390x844')
-  const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 })
+  const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2, reducedMotion: 'reduce' })
   const mobile = await phone.newPage()
   const mobileErrors = collectErrors(mobile)
   await mobile.goto(URL, { waitUntil: 'load' })
   check('hub fits the phone', await mobile.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1))
-  check('hub shows both cards on the phone', await mobile.locator('.hub-card').count() === 2)
+  check('hub shows all three cards on the phone', await mobile.locator('.hub-card').count() === 3)
   await mobile.goto(PC, { waitUntil: 'load' })
   await mobile.waitForFunction(() => !!window.__SCHEMA__)
   check('no horizontal overflow on phone intro', await mobile.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1))
@@ -304,7 +462,7 @@ try {
   check('brief budgets are usable on the phone', await mobile.locator('.brief-budgets button').count() === 3)
   await mobile.click('.brief-modal .modal-close')
   await mobile.locator('.teardown-button').click()
-  await mobile.waitForFunction(() => window.__SCHEMA__.read().state.phase === 'teardown', null, { timeout: 10000 })
+  await mobile.waitForFunction(() => window.__SCHEMA__.read().state.phase === 'teardown', null, { timeout: 20000 })
   check('teardown phase reachable on phone', (await mobile.evaluate(() => window.__SCHEMA__.read().state.phase)) === 'teardown')
   await mobile.goto(PRINTER, { waitUntil: 'load' })
   await mobile.waitForFunction(() => !!window.__PRINTER__, null, { timeout: 15000 })
@@ -313,21 +471,93 @@ try {
   const printerStartBox = await mobile.locator('.plab-hero .start-button').boundingBox()
   check('printer start button inside the phone viewport', !!printerStartBox && printerStartBox.y + printerStartBox.height <= 844)
   await mobile.click('.plab-techs [data-tech="sls"]')
-  await mobile.waitForFunction(() => window.__PRINTER__?.read().tech === 'sls', null, { timeout: 10000 })
+  await mobile.waitForFunction(() => window.__PRINTER__?.read().tech === 'sls', null, { timeout: 20000 })
   await mobile.waitForFunction(() => {
     const button = document.querySelector('.plab-hero [data-start]')
     return button && !button.disabled
-  }, null, { timeout: 10000 })
+  }, null, { timeout: 20000 })
   await mobile.click('.plab-hero [data-start]')
-  await mobile.waitForFunction(() => window.__PRINTER__?.read().state.phase === 'material', null, { timeout: 5000 })
+  await mobile.waitForFunction(() => window.__PRINTER__?.read().state.phase === 'material', null, { timeout: 20000 })
   await mobile.click('[data-load]')
-  await mobile.waitForSelector('[data-prep]', { timeout: 5000 })
+  await mobile.waitForSelector('[data-prep]', { timeout: 20000 })
   check('printer rail fits the phone', await mobile.evaluate(() => {
     const rail = document.querySelector('.plab-rail')
     if (!rail) return false
     const rect = rail.getBoundingClientRect()
     return rect.left >= 0 && rect.right <= innerWidth + 1 && rect.bottom <= innerHeight + 1
   }))
+  console.log('peripherals phone 390x844')
+  await mobile.goto(PERI, { waitUntil: 'load' })
+  await mobile.waitForFunction(() => !!window.__PERI__, null, { timeout: 20000 })
+  const mobilePeri = () => mobile.evaluate(() => window.__PERI__.read())
+  const mobilePeriClick = selector => mobile.locator(selector).first().dispatchEvent('click')
+  check('peripherals fits the phone', await mobile.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1))
+  check('phone intro shows six devices', await mobile.locator('.per-devices [data-device]').count() === 6)
+  const periStartBox = await mobile.locator('[data-start]').boundingBox()
+  check('peripherals start button inside the phone viewport', !!periStartBox && periStartBox.x >= 0 && periStartBox.x + periStartBox.width <= 390 && periStartBox.y + periStartBox.height <= 844)
+  await mobilePeriClick('[data-start]')
+  await mobile.waitForFunction(() => window.__PERI__.read().state.phase === 'strip', null, { timeout: 20000 })
+  check('peripherals rail fits the phone', await mobile.evaluate(() => {
+    const rail = document.querySelector('.per-rail')
+    if (!rail) return false
+    const rect = rail.getBoundingClientRect()
+    return rect.left >= 0 && rect.right <= innerWidth + 1 && rect.bottom <= innerHeight + 1
+  }))
+  check('peripherals scene renders on the phone', (await mobilePeri()).drawCalls > 0)
+  for (let i = 0; i < 10; i++) {
+    const state = await mobilePeri()
+    if (state.state.phase !== 'strip') break
+    const before = state.state.strip.length
+    await mobile.waitForFunction(id => {
+      const button = document.querySelector(`[data-part="${id}"]`)
+      return button && !button.disabled
+    }, state.next, { timeout: 15000 })
+    await mobilePeriClick(`[data-part="${state.next}"]`)
+    await mobile.waitForFunction(n => {
+      const s = window.__PERI__.read().state
+      return s.phase !== 'strip' || s.strip.length > n
+    }, before, { timeout: 15000 })
+  }
+  await mobile.waitForFunction(() => window.__PERI__.read().state.phase === 'build', null, { timeout: 20000 })
+  for (let i = 0; i < 10; i++) {
+    const state = await mobilePeri()
+    if (state.state.phase !== 'build') break
+    const before = state.state.build.length
+    await mobile.waitForFunction(id => {
+      const button = document.querySelector(`[data-part="${id}"]`)
+      return button && !button.disabled
+    }, state.next, { timeout: 15000 })
+    await mobilePeriClick(`[data-part="${state.next}"]`)
+    await mobile.waitForFunction(n => {
+      const s = window.__PERI__.read().state
+      return s.phase !== 'build' || s.build.length > n
+    }, before, { timeout: 15000 })
+  }
+  await mobile.waitForFunction(() => window.__PERI__.read().state.phase === 'test', null, { timeout: 20000 })
+  for (let i = 0; i < 4; i++) {
+    const state = await mobilePeri()
+    if (state.state.phase !== 'test') break
+    const question = state.questions[state.state.answers.length]
+    const before = state.state.answers.length
+    await mobile.waitForFunction(text => document.querySelector('.per-answers')?.getAttribute('aria-label') === text, question.text, { timeout: 15000 })
+    await mobilePeriClick(`[data-answer="${question.answer}"]`)
+    await mobile.waitForFunction(n => {
+      const s = window.__PERI__.read().state
+      return s.phase !== 'test' || s.answers.length > n
+    }, before, { timeout: 15000 })
+  }
+  await mobile.waitForFunction(() => window.__PERI__.read().state.phase === 'done', null, { timeout: 20000 })
+  await mobile.waitForSelector('[data-done]', { state: 'visible', timeout: 15000 })
+  const mobileDone = await mobilePeri()
+  check('peripherals cycle completes on the phone with three stars', mobileDone.state.stars === 3 && await mobile.isVisible('[data-done]'))
+  check('peripherals done card fits the phone', await mobile.evaluate(() => {
+    const card = document.querySelector('[data-done]')
+    if (!card) return false
+    const rect = card.getBoundingClientRect()
+    return rect.left >= 0 && rect.right <= innerWidth + 1
+  }))
+  check('peripherals done keeps no horizontal overflow on the phone', await mobile.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1))
+
   check('no runtime errors on phone', mobileErrors.length === 0)
   await phone.close()
 

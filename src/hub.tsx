@@ -1,16 +1,21 @@
-import { ArrowUpRight, Cpu, Printer } from 'lucide-react'
+import { ArrowUpRight, Cpu, Keyboard, Printer } from 'lucide-react'
 import { BRAND } from './config'
 
 const LABS = [
   {
-    id: 'pc', number: '01', title: 'Архітектура ПК', icon: Cpu, status: 'Готово',
+    id: 'pc', number: '01', title: 'Архітектура ПК', icon: Cpu, status: 'Готово', tone: 'ready',
     text: 'Збери комп’ютер із восьми деталей, проклади зв’язки, увімкни живлення й добери комплект під потребу та бюджет.',
     tags: ['8 деталей', '3 складності', 'Бриф']
   },
   {
-    id: 'printer', number: '02', title: '3D-принтер', icon: Printer, status: 'Нове',
+    id: 'printer', number: '02', title: '3D-принтер', icon: Printer, status: 'Готово', tone: 'ready',
     text: 'Шість технологій друку: від нитки й смоли до порошку й металу. Обери принтер, підготуй його та надрукуй модель шар за шаром.',
     tags: ['FDM · SLA · SLS', 'SLM · MJ · BJ', '6 сцен']
+  },
+  {
+    id: 'peripherals', number: '03', title: 'Периферія та накопичувачі', icon: Keyboard, status: 'Нове', tone: 'new',
+    text: 'Шість пристроїв поруч із комп’ютером: миша, клавіатура, веб-камера, мікрофон, HDD і SSD. Розбери кожен у 3D і збери назад.',
+    tags: ['Миша · Клавіатура', 'Камера · Мікрофон', 'HDD · SSD']
   }
 ]
 
@@ -37,7 +42,7 @@ export function Hub() {
             <a className="hub-card" key={lab.id} href={`#/${lab.id}`}>
               <div className="hub-card-top">
                 <span className="hub-number">{lab.number}</span>
-                <span className={`hub-status ${lab.id === 'pc' ? 'ready' : 'new'}`}>{lab.status}</span>
+                <span className={`hub-status ${lab.tone}`}>{lab.status}</span>
               </div>
               <span className="hub-icon"><lab.icon size={22}/></span>
               <h2>{lab.title}</h2>

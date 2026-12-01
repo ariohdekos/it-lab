@@ -101,8 +101,8 @@ h1, h2, h3, p { margin-top: 0; }
 .hero { position: absolute; z-index: 4; left: 6.5%; top: 28.5%; max-width: 620px; pointer-events: none; }
 .hero .eyebrow { color: #5e6559; }
 .hero h1 { font-size: calc(clamp(46px, 5.6vw, 84px) * var(--site-type, 1)); font-weight: 420; line-height: 1.03; letter-spacing: -2px; margin: 18px 0 0; font-family: system-ui, sans-serif; text-align: justify; }
-.hero h1 em { font-style: normal; color: var(--orange); }
-.hero p { font-size: calc(13px * var(--ui-text, 1)); line-height: 1.8; color: #737a6c; max-width: 330px; margin: 22px 0 0; }
+.hero h1 em { font-style: normal; color: #cc5727; }
+.hero p { font-size: calc(13px * var(--ui-text, 1)); line-height: 1.8; color: #5f665a; max-width: 330px; margin: 22px 0 0; }
 .hero-specs { display: flex; align-items: center; gap: 13px; margin-top: 28px; font-size: calc(9px * var(--ui-text, 1)); letter-spacing: 1.2px; color: #7f8577; }
 .hero-specs b { font-size: calc(14px * var(--ui-text, 1)); font-weight: 500; color: #464d43; margin-right: 3px; }
 .hero-specs i { width: 20px; height: 1px; background: #b0b5a6; }
@@ -420,8 +420,8 @@ h1, h2, h3, p { margin-top: 0; }
 
 .fallback { position: absolute; z-index: 20; left: 50%; top: 50%; transform: translate(-50%, -50%); max-width: 520px; width: 86%; background: #f4f0e7; padding: 38px; border-radius: var(--site-radius); box-shadow: 0 30px 90px #1c241d33; }
 .fallback h2 { font-size: calc(26px * var(--site-type, 1)); font-weight: 450; margin: 18px 0 12px; }
-.fallback p { font-size: calc(12px * var(--ui-text, 1)); line-height: 1.85; color: #7c8471; }
-.fallback p.muted { font-size: calc(10px * var(--ui-text, 1)); color: #979c8a; }
+.fallback p { font-size: calc(12px * var(--ui-text, 1)); line-height: 1.85; color: #5f665a; }
+.fallback p.muted { font-size: calc(10px * var(--ui-text, 1)); color: #666d60; }
 .fallback .start-button { margin-top: 22px; width: 220px; }
 
 @media (min-width: 1700px) {

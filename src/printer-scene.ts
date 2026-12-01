@@ -209,7 +209,7 @@ export class PrinterScene {
 
   tick = (now: number) => {
     if (this.disposed) return
-    const dt = Math.min(.05, Math.max(0, (now - this.last) / 1000))
+    const dt = Math.min(.5, Math.max(0, (now - this.last) / 1000))
     this.last = now
     this.sync(dt)
     this.controls.update()

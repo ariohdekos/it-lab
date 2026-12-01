@@ -1,0 +1,429 @@
+import * as THREE from 'three'
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
+import { DEVICES, DEVICE_IDS } from './peri-config'
+import type { DeviceId } from './peri-config'
+import { peri, nextBuildPart, nextStripPart, questionsOf } from './peri-state'
+import { buildBench, buildDevice } from './peri-models'
+import type { DeviceModel } from './peri-models'
+
+const HIT_SLOP = 6
+
+export class PeriScene {
+  renderer: THREE.WebGLRenderer
+  scene = new THREE.Scene()
+  camera = new THREE.PerspectiveCamera(40, 1, .05, 160)
+  controls: OrbitControls
+  model: DeviceModel
+  device: DeviceId
+  variant: string
+  bench = new THREE.Group()
+  marker = new THREE.Group()
+  frame = 0
+  last = 0
+  viewDir = new THREE.Vector3(0, 1, 1)
+  distance = 4
+  viewTarget = new THREE.Vector3()
+  homeBox = new THREE.Box3()
+  explodedBox = new THREE.Box3()
+  rigBoxes = new Map<string, THREE.Box3>()
+  staticBoxes: THREE.Box3[] = []
+  framePhase = ''
+  frameKey = ''
+  down = { x: 0, y: 0, id: -1 }
+  ray = new THREE.Raycaster()
+  pointer = new THREE.Vector2()
+  disposed = false
+  ro: ResizeObserver
+  envTarget?: THREE.WebGLRenderTarget
+  canvas: HTMLCanvasElement
+  highlight: string | null = null
+
+  constructor(public host: HTMLElement, device: DeviceId, variant: string) {
+    this.device = device
+    this.variant = variant
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' })
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75))
+    this.renderer.shadowMap.enabled = true
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping
+    this.renderer.toneMappingExposure = 1.05
+    const backdrop = getComputedStyle(document.documentElement).getPropertyValue('--site-bg').trim() || '#e7e3db'
+    this.renderer.setClearColor(backdrop)
+    this.canvas = this.renderer.domElement
+    this.canvas.setAttribute('aria-label', `Інтерактивна 3D-модель: ${DEVICES[device].name}`)
+    this.canvas.setAttribute('role', 'img')
+    host.prepend(this.canvas)
+
+    const env = new RoomEnvironment()
+    const pmrem = new THREE.PMREMGenerator(this.renderer)
+    this.envTarget = pmrem.fromScene(env, .04)
+    this.scene.environment = this.envTarget.texture
+    this.scene.environmentIntensity = .55
+    env.dispose(); pmrem.dispose()
+
+    this.scene.background = new THREE.Color(backdrop)
+    this.scene.fog = new THREE.Fog(backdrop, 24, 55)
+
+    this.buildLights()
+    this.bench.add(buildBench())
+    this.scene.add(this.bench)
+    this.model = buildDevice(device, variant)
+    this.scene.add(this.model.root)
+    this.buildMarker()
+    this.scene.add(this.marker)
+    this.scene.updateMatrixWorld(true)
+    this.measureModel()
+
+    this.camera.aspect = Math.max(.4, host.clientWidth / Math.max(1, host.clientHeight))
+    this.updateFraming()
+    this.homeCamera()
+
+    this.controls = new OrbitControls(this.camera, this.canvas)
+    this.controls.target.copy(this.viewTarget)
+    this.controls.enableDamping = true
+    this.controls.dampingFactor = .08
+    this.controls.enablePan = false
+    this.controls.minDistance = 2.2
+    this.controls.maxDistance = 11
+    this.controls.minPolarAngle = .35
+    this.controls.maxPolarAngle = 1.45
+    this.controls.autoRotateSpeed = .6
+
+    this.canvas.addEventListener('pointerdown', this.downHandler)
+    this.canvas.addEventListener('pointerup', this.upHandler)
+    this.canvas.addEventListener('pointermove', this.moveHandler)
+    this.ro = new ResizeObserver(() => this.resize())
+    this.ro.observe(host)
+    this.resize()
+
+    ;(window as unknown as { __PERI__: unknown }).__PERI__ = {
+      read: () => this.diagnostics(),
+      pickAt: (x: number, y: number) => this.pickAt(x, y)
+    }
+    this.last = performance.now()
+    this.frame = requestAnimationFrame(this.tick)
+  }
+
+  buildLights() {
+    const hemi = new THREE.HemisphereLight('#f7f2e8', '#7f867c', 1.0)
+    const key = new THREE.DirectionalLight('#fff3df', 2.7)
+    key.position.set(-4, 9, 6)
+    key.castShadow = true
+    key.shadow.mapSize.set(2048, 2048)
+    key.shadow.camera.left = -8; key.shadow.camera.right = 8
+    key.shadow.camera.top = 8; key.shadow.camera.bottom = -8
+    key.shadow.camera.near = 1; key.shadow.camera.far = 30
+    key.shadow.normalBias = .02; key.shadow.bias = -.0002
+    const rim = new THREE.DirectionalLight('#e2ebe8', 1.15)
+    rim.position.set(6, 6, -6)
+    const warm = new THREE.PointLight('#ffd6b0', 16, 20, 2)
+    warm.position.set(4.2, 4.6, 3.4)
+    const front = new THREE.PointLight('#f4eee2', 8, 14, 2)
+    front.position.set(0, 2.6, 4)
+    this.scene.add(hemi, key, rim, warm, front)
+  }
+
+  buildMarker() {
+    const ring = new THREE.Mesh(
+      new THREE.TorusGeometry(.22, .018, 8, 32),
+      new THREE.MeshBasicMaterial({ color: '#e0743c', transparent: true, opacity: .9, depthWrite: false, depthTest: false })
+    )
+    ring.rotation.x = Math.PI / 2
+    ring.name = 'marker-ring'
+    this.marker.add(ring)
+    const halo = new THREE.Mesh(
+      new THREE.RingGeometry(.24, .34, 32),
+      new THREE.MeshBasicMaterial({ color: '#e0743c', transparent: true, opacity: .18, side: THREE.DoubleSide, depthWrite: false, depthTest: false })
+    )
+    halo.rotation.x = Math.PI / 2
+    halo.name = 'marker-halo'
+    this.marker.add(halo)
+    const hit = new THREE.Mesh(
+      new THREE.CircleGeometry(.34, 24),
+      new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, depthTest: false, colorWrite: false })
+    )
+    hit.rotation.x = -Math.PI / 2
+    hit.name = 'marker-hit'
+    this.marker.add(hit)
+    this.marker.visible = false
+    this.marker.renderOrder = 12
+  }
+
+  rebuild(device: DeviceId, variant: string) {
+    if (this.device === device && this.variant === variant) return
+    this.scene.remove(this.model.root)
+    disposeObject(this.model.root)
+    this.device = device
+    this.variant = variant
+    this.model = buildDevice(device, variant)
+    this.scene.add(this.model.root)
+    this.canvas.setAttribute('aria-label', `Інтерактивна 3D-модель: ${DEVICES[device].name}`)
+    this.measureModel()
+    this.frameKey = ''
+    this.framePhase = ''
+    this.updateFraming()
+    this.homeCamera()
+    this.controls.target.copy(this.viewTarget)
+    this.controls.autoRotate = false
+  }
+
+  measureModel() {
+    const home = new THREE.Box3()
+    const exploded = new THREE.Box3()
+    this.rigBoxes.clear()
+    this.staticBoxes = []
+    this.model.rigs.forEach((rig, id) => {
+      const box = new THREE.Box3().setFromObject(rig.group)
+      this.rigBoxes.set(id, box.clone())
+      home.union(box)
+      exploded.union(box.clone().translate(rig.offset))
+    })
+    this.model.root.children.forEach(child => {
+      if (child.userData.pick || child instanceof THREE.Group) return
+      if (!(child instanceof THREE.Mesh)) return
+      const material = child.material as THREE.Material
+      if (material.transparent && material.opacity === 0) return
+      const box = new THREE.Box3().setFromObject(child)
+      this.staticBoxes.push(box.clone())
+      home.union(box)
+      exploded.union(box)
+    })
+    this.homeBox.copy(home)
+    this.explodedBox.copy(exploded)
+  }
+
+  currentBox() {
+    const state = peri.get()
+    const open = state.phase === 'strip' || state.phase === 'build'
+    const box = new THREE.Box3()
+    if (!open) {
+      box.copy(this.homeBox)
+      return box
+    }
+    this.model.rigs.forEach((rig, id) => {
+      const source = this.rigBoxes.get(id)
+      if (!source) return
+      const out = state.phase === 'strip' ? state.strip.includes(id) : !state.build.includes(id)
+      box.union(out ? source.clone().translate(rig.offset) : source)
+    })
+    this.staticBoxes.forEach(item => box.union(item))
+    return box
+  }
+
+  homeCamera() {
+    this.camera.position.copy(this.viewTarget).addScaledVector(this.viewDir, this.distance)
+  }
+
+  updateFraming() {
+    const width = Math.max(1, this.host.clientWidth)
+    const height = Math.max(1, this.host.clientHeight)
+    const narrow = width < 760
+    const phase = peri.get().phase
+    const open = phase === 'strip' || phase === 'build' || phase === 'test'
+    const box = this.currentBox()
+    this.camera.fov = narrow ? 52 : 40
+    this.camera.aspect = width / height
+    const size = box.getSize(new THREE.Vector3())
+    const center = box.getCenter(new THREE.Vector3())
+    this.viewTarget.copy(center)
+    const tan = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2))
+    const fillWidth = narrow ? (open ? .8 : .72) : (open ? .44 : .4)
+    const fillHeight = narrow ? (open ? .3 : .34) : (open ? .66 : .58)
+    const horizontal = Math.hypot(size.x, size.z)
+    const byWidth = horizontal / (2 * tan * this.camera.aspect * fillWidth)
+    const byHeight = size.y / (2 * tan * fillHeight)
+    this.distance = Math.max(byWidth, byHeight, narrow ? 2.4 : 3.2)
+    const direction = this.model.camera.clone().sub(this.model.target).normalize()
+    this.viewDir.copy(direction)
+    const focusX = narrow ? .5 : .72
+    const focusY = narrow ? (open ? .24 : .7) : .5
+    this.camera.setViewOffset(width, height, -(focusX - .5) * width, -(focusY - .5) * height, width, height)
+  }
+
+  resize() {
+    const width = Math.max(1, this.host.clientWidth)
+    const height = Math.max(1, this.host.clientHeight)
+    this.renderer.setSize(width, height, false)
+    this.camera.aspect = width / height
+    this.updateFraming()
+    this.homeCamera()
+    this.controls.target.copy(this.viewTarget)
+  }
+
+  pickId(event: PointerEvent) {
+    const rect = this.canvas.getBoundingClientRect()
+    this.pointer.set(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1)
+    this.ray.setFromCamera(this.pointer, this.camera)
+    const expected = this.targetPart()
+    if (expected) {
+      const rig = this.model.rigs.get(expected)
+      if (rig && this.ray.intersectObject(rig.group, true).length) return expected
+      if (this.marker.visible && this.ray.intersectObjects(this.marker.children, false).length) return expected
+    }
+    const hit = this.ray.intersectObjects(this.model.picks, false)[0]
+    if (!hit) return null
+    let node: THREE.Object3D | null = hit.object
+    while (node && !node.userData.pick) node = node.parent
+    return node ? String(node.userData.pick) : null
+  }
+
+  pickAt(x: number, y: number) {
+    return this.pickId({ clientX: x, clientY: y } as PointerEvent)
+  }
+
+  downHandler = (event: PointerEvent) => {
+    this.down = { x: event.clientX, y: event.clientY, id: event.pointerId }
+  }
+
+  upHandler = (event: PointerEvent) => {
+    if (event.pointerId !== this.down.id) return
+    const moved = Math.hypot(event.clientX - this.down.x, event.clientY - this.down.y)
+    this.down.id = -1
+    if (moved > HIT_SLOP) return
+    const state = peri.get()
+    if (state.phase !== 'strip' && state.phase !== 'build') return
+    const id = this.pickId(event)
+    if (id) peri.pick(id)
+  }
+
+  moveHandler = (event: PointerEvent) => {
+    const state = peri.get()
+    const active = state.phase === 'strip' || state.phase === 'build'
+    this.canvas.style.cursor = active && this.pickId(event) ? 'pointer' : ''
+  }
+
+  tick = (now: number) => {
+    if (this.disposed) return
+    const dt = Math.min(.05, Math.max(0, (now - this.last) / 1000))
+    this.last = now
+    this.sync(dt)
+    this.controls.update()
+    this.renderer.render(this.scene, this.camera)
+    this.frame = requestAnimationFrame(this.tick)
+  }
+
+  targetPart() {
+    const state = peri.get()
+    if (state.phase === 'strip') return nextStripPart(state)
+    if (state.phase === 'build') return nextBuildPart(state)
+    return null
+  }
+
+  sync(dt: number) {
+    const state = peri.get()
+    if (state.device !== this.device || state.variant !== this.variant) this.rebuild(state.device, state.variant)
+    const frameKey = `${state.phase}:${state.strip.length}:${state.build.length}`
+    if (frameKey !== this.frameKey) {
+      const reset = state.phase !== this.framePhase
+      this.frameKey = frameKey
+      this.framePhase = state.phase
+      this.updateFraming()
+      if (reset) {
+        this.homeCamera()
+      } else {
+        const dir = this.camera.position.clone().sub(this.controls.target)
+        if (dir.lengthSq() > 0) {
+          dir.normalize()
+          this.camera.position.copy(this.viewTarget).addScaledVector(dir, this.distance)
+        } else {
+          this.homeCamera()
+        }
+      }
+      this.controls.target.copy(this.viewTarget)
+    }
+    this.model.sync(state, dt, performance.now())
+    this.controls.autoRotate = state.phase === 'test'
+    this.controls.enabled = state.phase !== 'intro' || state.device === this.device
+
+    const targetId = this.targetPart()
+    if (targetId !== this.highlight) {
+      this.highlight = targetId
+      this.marker.visible = Boolean(targetId)
+    }
+    if (targetId) {
+      const rig = this.model.rigs.get(targetId)
+      if (rig) {
+        this.scene.updateMatrixWorld(true)
+        const box = new THREE.Box3().setFromObject(rig.group)
+        const center = box.getCenter(new THREE.Vector3())
+        const size = box.getSize(new THREE.Vector3())
+        const scale = Math.max(.6, Math.min(3.2, Math.max(size.x, size.z) * .75))
+        const top = box.max.y + .07
+        this.marker.position.set(center.x, top, center.z)
+        const pulse = 1 + Math.sin(performance.now() / 260) * .08
+        const ring = this.marker.getObjectByName('marker-ring')
+        const halo = this.marker.getObjectByName('marker-halo')
+        const hit = this.marker.getObjectByName('marker-hit')
+        if (ring) ring.scale.setScalar(scale * pulse)
+        if (halo) halo.scale.setScalar(scale * (1.15 + Math.sin(performance.now() / 340) * .1))
+        if (hit) hit.scale.setScalar(scale * 1.15)
+        this.marker.rotation.y += dt * .8
+      }
+    }
+  }
+
+  project(world: THREE.Vector3) {
+    const point = world.clone().project(this.camera)
+    const rect = this.host.getBoundingClientRect()
+    return { x: rect.left + (point.x * .5 + .5) * rect.width, y: rect.top + (-point.y * .5 + .5) * rect.height }
+  }
+
+  diagnostics() {
+    this.scene.updateMatrixWorld(true)
+    const state = peri.get()
+    const targets: Record<string, { x: number; y: number }> = {}
+    this.model.rigs.forEach((rig, id) => {
+      const box = new THREE.Box3().setFromObject(rig.group)
+      targets[id] = this.project(box.getCenter(new THREE.Vector3()))
+    })
+    return {
+      state: structuredClone(state),
+      device: this.device,
+      variant: this.variant,
+      phase: state.phase,
+      next: this.targetPart(),
+      drawCalls: this.renderer.info.render.calls,
+      targets,
+      questions: questionsOf(DEVICES[this.device], this.variant),
+      devices: DEVICE_IDS,
+      marker: this.marker.visible ? this.project(this.marker.position) : null
+    }
+  }
+
+  dispose() {
+    this.disposed = true
+    cancelAnimationFrame(this.frame)
+    this.ro.disconnect()
+    this.canvas.removeEventListener('pointerdown', this.downHandler)
+    this.canvas.removeEventListener('pointerup', this.upHandler)
+    this.canvas.removeEventListener('pointermove', this.moveHandler)
+    this.controls.dispose()
+    this.scene.traverse(object => {
+      if (!(object instanceof THREE.Mesh || object instanceof THREE.Line)) return
+      object.geometry.dispose()
+      const list = Array.isArray(object.material) ? object.material : [object.material]
+      list.forEach(material => {
+        Object.values(material).forEach(value => { if (value instanceof THREE.Texture) value.dispose() })
+        material.dispose()
+      })
+    })
+    this.envTarget?.dispose()
+    this.renderer.dispose()
+    this.canvas.remove()
+    const holder = window as unknown as { __PERI__?: unknown }
+    delete holder.__PERI__
+  }
+}
+
+function disposeObject(root: THREE.Object3D) {
+  root.traverse(object => {
+    if (!(object instanceof THREE.Mesh)) return
+    object.geometry.dispose()
+    const list = Array.isArray(object.material) ? object.material : [object.material]
+    list.forEach(material => {
+      Object.values(material).forEach(value => { if (value instanceof THREE.Texture) value.dispose() })
+      material.dispose()
+    })
+  })
+}
