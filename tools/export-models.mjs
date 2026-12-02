@@ -13,6 +13,16 @@ const out = join(root, 'public', 'models')
 const port = 4455
 
 const VARIANTS = [
+  ['ram', 'ddr4'],
+  ['ram', 'ddr5'],
+  ['rom', 'bios'],
+  ['cache', 'levels'],
+  ['hdd', 'hdd35'],
+  ['ssd', 'sata25'],
+  ['ssd', 'm2-2280'],
+  ['ssd', 'm2-2242'],
+  ['usb', 'usb30'],
+  ['microsd', 'uhs1'],
   ['mouse', 'ball'],
   ['mouse', 'optical'],
   ['mouse', 'laser'],
@@ -20,9 +30,7 @@ const VARIANTS = [
   ['keyboard', 'mechanical'],
   ['webcam', 'fullhd'],
   ['mic', 'dynamic'],
-  ['mic', 'condenser'],
-  ['hdd', 'hdd35'],
-  ['ssd', 'sata25']
+  ['mic', 'condenser']
 ]
 
 mkdirSync(raw, { recursive: true })

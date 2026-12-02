@@ -272,11 +272,13 @@ try {
       }
     }
   }
-  check('peripherals route loads its own title', (await page.title()).includes('Периферія'))
+  check('memory route loads its own title', (await page.title()).includes('пам’ять'))
   check('peripherals canvas mounted', await page.isVisible('.per-stage canvas'))
-  check('intro offers six devices', await page.locator('.per-devices [data-device]').count() === 6)
-  check('mouse offers three sensor variants', await page.locator('.per-variants [data-variant]').count() === 3)
-  check('no horizontal overflow on the peripherals intro', await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1))
+  check('intro splits memory into three blocks', await page.locator('.per-groups [data-group]').count() === 3)
+  check('internal memory block offers three devices', await page.locator('.per-devices [data-device]').count() === 3)
+  check('RAM offers DDR4 and DDR5', await page.locator('.per-variants [data-variant]').count() === 2)
+  check('RAM shows three comparison metrics', await page.locator('.per-metric').count() === 3)
+  check('no horizontal overflow on the memory intro', await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1))
   await page.waitForFunction(() => {
     const image = document.querySelector('.per-photo img')
     return image && image.complete && image.naturalWidth > 0
@@ -293,14 +295,62 @@ try {
   check('intro brief shows the real device photo', introPhoto.alt.length > 12)
   check('photo is served as AVIF and WebP', introPhoto.sources.includes('image/avif') && introPhoto.sources.includes('image/webp'))
   check('photo carries visible attribution', introPhoto.credit.includes('CC BY') && introPhoto.link.startsWith('https://'))
+  await periClick('[data-memory-open]')
+  await page.waitForSelector('[data-memory-dialog]', { timeout: 15000 })
+  const memoryTable = page.locator('.memory-table').first()
+  check('lesson dialog opens with the comparison table', await memoryTable.locator('tbody tr').count() === 9)
+  check('table compares six columns', await memoryTable.locator('thead th').count() === 6)
+  const volatileCells = await memoryTable.locator('td.volatile-no').count()
+  check('table marks non-volatile memory', volatileCells === 6)
+  const externalTable = page.locator('.memory-table').nth(1)
+  const externalHead = (await externalTable.locator('thead').innerText()).toLowerCase()
+  check('external storage table compares six columns', await externalTable.locator('thead th').count() === 6)
+  check('external storage table shows interface and form factor', externalHead.includes('інтерфейс') && externalHead.includes('формфактор'))
+  check('external storage table lists USB and both M.2 sizes', await externalTable.locator('tbody tr').count() === 6 && (await externalTable.innerText()).includes('2280') && (await externalTable.innerText()).includes('2242') && (await externalTable.innerText()).includes('USB-флешка'))
+  await periClick('[data-memory-tab="brief"]')
+  check('lesson brief has five theses', await page.locator('.memory-brief li').count() === 5)
+  check('each thesis explains why', (await page.locator('.memory-brief').innerText()).includes('Чому:'))
+  await periClick('[data-memory-tab="table"]')
+  for (const answer of [2, 0, 0]) {
+    await page.waitForSelector(`[data-memory-answer="${answer}"]`, { timeout: 15000 })
+    await periClick(`[data-memory-answer="${answer}"]`)
+    await page.waitForTimeout(120)
+  }
+  await page.waitForSelector('[data-memory-done]', { timeout: 15000 })
+  check('self-check scores a clean run', (await page.locator('.memory-quiz-result .per-result b').innerText()) === '100')
+  check('self-check awards three stars', await page.locator('.memory-quiz-result .per-stars svg.on').count() === 3)
+  await periClick('[data-memory-close]')
+  await page.waitForSelector('[data-memory-dialog]', { state: 'detached', timeout: 15000 })
+
+  await periClick('[data-group="external"]')
+  await periWait(() => window.__PERI__.read().device === 'hdd')
+  check('external memory block offers four devices', await page.locator('.per-devices [data-device]').count() === 4)
+  await periClick('[data-device="usb"]')
+  await periWait(() => window.__PERI__.read().device === 'usb')
+  check('USB flash drive explains NAND and controller', (await page.locator('.per-principle').innerText()).includes('NAND'))
+  await periClick('[data-group="peripheral"]')
+  await periWait(() => window.__PERI__.read().device === 'mouse')
+  check('peripheral block keeps the four older devices', await page.locator('.per-devices [data-device]').count() === 4)
   await periClick('[data-device="keyboard"]')
   await periWait(() => window.__PERI__.read().device === 'keyboard')
   check('switching device refreshes the variant picker', await page.locator('.per-variants [data-variant]').count() === 2)
   check('keyboard facts explain the membrane', (await page.locator('.per-principle').innerText()).includes('Мембрана'))
-  await periClick('[data-device="mouse"]')
-  await periWait(() => window.__PERI__.read().device === 'mouse')
+  await periClick('[data-group="internal"]')
+  await periWait(() => window.__PERI__.read().device === 'ram')
 
+  const GROUP_OF = {
+    ram: 'internal', rom: 'internal', cache: 'internal',
+    hdd: 'external', ssd: 'external', usb: 'external', microsd: 'external',
+    mouse: 'peripheral', keyboard: 'peripheral', webcam: 'peripheral', mic: 'peripheral'
+  }
+  const GROUP_FIRST = { internal: 'ram', external: 'hdd', peripheral: 'mouse' }
   const selectPeri = async (device, variant) => {
+    const state = await periRead()
+    const group = GROUP_OF[device]
+    if (GROUP_OF[state.device] !== group) {
+      await periClick(`[data-group="${group}"]`)
+      await periWait(id => window.__PERI__.read().device === id, GROUP_FIRST[group])
+    }
     if ((await periRead()).device !== device) {
       await periClick(`[data-device="${device}"]`)
       await periWait(id => window.__PERI__.read().device === id, device)
@@ -310,18 +360,23 @@ try {
       await periWait(id => window.__PERI__.read().variant === id, variant)
     }
   }
-  const runPeri = async (device, variant, { penalty = false } = {}) => {
+  const runPeri = async (device, variant, { penalty = false, power = false } = {}) => {
+    const install = device === 'ram'
     await selectPeri(device, variant)
     await page.waitForFunction(() => {
       const button = document.querySelector('[data-start]')
       return button && !button.disabled
     }, null, { timeout: 15000 })
     await periClick('[data-start]')
-    await periWait(() => window.__PERI__.read().state.phase === 'strip')
+    await periWait(phase => window.__PERI__.read().state.phase === phase, install ? 'build' : 'strip')
     check(`${device}: scene renders after start`, (await periRead()).drawCalls > 0)
-    const stripAudit = await makePeriAudit()
+    check(`${device}: draw calls stay within budget`, (await periRead()).drawCalls <= 40)
+    const stripAudit = install ? null : await makePeriAudit()
 
-    if (device === 'mouse') {
+    if (install) {
+      const state = await periRead()
+      check('RAM starts with empty slots and the install step', state.state.phase === 'build' && state.state.strip.length === 0)
+    } else if (device === 'mouse') {
       const state = await periRead()
       const point = state.targets[state.next]
       await page.mouse.click(point.x, point.y)
@@ -330,26 +385,28 @@ try {
       await page.waitForTimeout(60)
       await stripAudit.poll()
     }
-    for (let i = 0; i < 10; i++) {
-      const state = await periRead()
-      if (state.state.phase !== 'strip') break
-      const before = state.state.strip.length
-      await page.waitForFunction(id => {
-        const button = document.querySelector(`[data-part="${id}"]`)
-        return button && !button.disabled
-      }, state.next, { timeout: 15000 })
-      await periClick(`[data-part="${state.next}"]`)
-      await page.waitForFunction(n => {
-        const s = window.__PERI__.read().state
-        return s.phase !== 'strip' || s.strip.length > n
-      }, before, { timeout: 15000 })
-      await page.waitForTimeout(55)
-      await stripAudit.poll()
+    if (!install) {
+      for (let i = 0; i < 10; i++) {
+        const state = await periRead()
+        if (state.state.phase !== 'strip') break
+        const before = state.state.strip.length
+        await page.waitForFunction(id => {
+          const button = document.querySelector(`[data-part="${id}"]`)
+          return button && !button.disabled
+        }, state.next, { timeout: 15000 })
+        await periClick(`[data-part="${state.next}"]`)
+        await page.waitForFunction(n => {
+          const s = window.__PERI__.read().state
+          return s.phase !== 'strip' || s.strip.length > n
+        }, before, { timeout: 15000 })
+        await page.waitForTimeout(55)
+        await stripAudit.poll()
+      }
+      await periWait(() => window.__PERI__.read().state.phase === 'build')
+      await stripAudit.settle(`${device}/${variant} disassembly`, true)
+      const unbuilt = await periRead()
+      check(`${device}: disassembly empties the device`, unbuilt.state.strip.length === Object.keys(unbuilt.targets).length)
     }
-    await periWait(() => window.__PERI__.read().state.phase === 'build')
-    await stripAudit.settle(`${device}/${variant} disassembly`, true)
-    const unbuilt = await periRead()
-    check(`${device}: disassembly empties the device`, unbuilt.state.strip.length === Object.keys(unbuilt.targets).length)
     const buildAudit = await makePeriAudit()
     for (let i = 0; i < 10; i++) {
       const state = await periRead()
@@ -368,8 +425,19 @@ try {
       await buildAudit.poll()
     }
     await periWait(() => window.__PERI__.read().state.phase === 'test')
-    await buildAudit.settle(`${device}/${variant} assembly`, false)
+    await buildAudit.settle(`${device}/${variant} ${install ? 'installation' : 'assembly'}`, false)
     check(`${device}: assembly returns to the test phase`, await page.isVisible('.per-card[data-phase="test"]'))
+
+    if (power) {
+      check(`${device}: test shows the power demo`, await page.isVisible('[data-power]'))
+      await periClick('[data-power-toggle]')
+      await periWait(() => window.__PERI__.read().state.powered === false)
+      const expected = device === 'ram' || device === 'cache' ? 'gone' : 'safe'
+      check(`${device}: power off explains ${expected === 'gone' ? 'volatile' : 'persistent'} memory`, await page.locator('[data-power]').getAttribute('data-power') === expected)
+      await periClick('[data-power-toggle]')
+      await periWait(() => window.__PERI__.read().state.powered === true)
+    }
+
     if (penalty) {
       const state = await periRead()
       const question = state.questions[state.state.answers.length]
@@ -404,32 +472,35 @@ try {
   // Extra variants only need the teardown / assembly invariants: the same
   // click order and the same 3D trajectories as the full runs above.
   const auditVariant = async (device, variant) => {
+    const install = device === 'ram'
     await selectPeri(device, variant)
     await page.waitForFunction(() => {
       const button = document.querySelector('[data-start]')
       return button && !button.disabled
     }, null, { timeout: 15000 })
     await periClick('[data-start]')
-    await periWait(() => window.__PERI__.read().state.phase === 'strip')
-    const stripAudit = await makePeriAudit()
-    for (let i = 0; i < 10; i++) {
-      const state = await periRead()
-      if (state.state.phase !== 'strip') break
-      const before = state.state.strip.length
-      await page.waitForFunction(id => {
-        const button = document.querySelector(`[data-part="${id}"]`)
-        return button && !button.disabled
-      }, state.next, { timeout: 15000 })
-      await periClick(`[data-part="${state.next}"]`)
-      await page.waitForFunction(n => {
-        const s = window.__PERI__.read().state
-        return s.phase !== 'strip' || s.strip.length > n
-      }, before, { timeout: 15000 })
-      await page.waitForTimeout(55)
-      await stripAudit.poll()
+    await periWait(phase => window.__PERI__.read().state.phase === phase, install ? 'build' : 'strip')
+    const stripAudit = install ? null : await makePeriAudit()
+    if (!install) {
+      for (let i = 0; i < 10; i++) {
+        const state = await periRead()
+        if (state.state.phase !== 'strip') break
+        const before = state.state.strip.length
+        await page.waitForFunction(id => {
+          const button = document.querySelector(`[data-part="${id}"]`)
+          return button && !button.disabled
+        }, state.next, { timeout: 15000 })
+        await periClick(`[data-part="${state.next}"]`)
+        await page.waitForFunction(n => {
+          const s = window.__PERI__.read().state
+          return s.phase !== 'strip' || s.strip.length > n
+        }, before, { timeout: 15000 })
+        await page.waitForTimeout(55)
+        await stripAudit.poll()
+      }
+      await periWait(() => window.__PERI__.read().state.phase === 'build')
+      await stripAudit.settle(`${device}/${variant} disassembly`, true)
     }
-    await periWait(() => window.__PERI__.read().state.phase === 'build')
-    await stripAudit.settle(`${device}/${variant} disassembly`, true)
     const buildAudit = await makePeriAudit()
     for (let i = 0; i < 10; i++) {
       const state = await periRead()
@@ -448,11 +519,22 @@ try {
       await buildAudit.poll()
     }
     await periWait(() => window.__PERI__.read().state.phase === 'test')
-    await buildAudit.settle(`${device}/${variant} assembly`, false)
+    await buildAudit.settle(`${device}/${variant} ${install ? 'installation' : 'assembly'}`, false)
+    check(`${device}/${variant}: draw calls stay within budget`, (await periRead()).drawCalls <= 40)
     await periClick('.per-reset')
     await periWait(() => window.__PERI__.read().state.phase === 'intro')
   }
 
+  await runPeri('ram', 'ddr4', { penalty: true, power: true })
+  await auditVariant('ram', 'ddr5')
+  await runPeri('rom', 'bios', { power: true })
+  await runPeri('cache', 'levels')
+  await runPeri('hdd', 'hdd35')
+  await runPeri('ssd', 'sata25')
+  await auditVariant('ssd', 'm2-2280')
+  await auditVariant('ssd', 'm2-2242')
+  await runPeri('usb', 'usb30')
+  await runPeri('microsd', 'uhs1')
   await runPeri('mouse', 'ball', { penalty: true })
   await auditVariant('mouse', 'optical')
   await auditVariant('mouse', 'laser')
@@ -461,8 +543,6 @@ try {
   await runPeri('webcam', 'fullhd')
   await runPeri('mic', 'condenser')
   await auditVariant('mic', 'dynamic')
-  await runPeri('hdd', 'hdd35')
-  await runPeri('ssd', 'sata25')
   check('no runtime errors in the peripherals lab', errors.length === 0)
 
   console.log('peripherals 2D fallback 390x844')
@@ -479,13 +559,24 @@ try {
   await fallbackPage.waitForSelector('.per-fallback', { timeout: 15000 })
   check('no-WebGL intro offers the 2D mode', await fallbackPage.locator('.start-button:not([disabled])').count() === 1 && (await fallbackPage.locator('.start-button').innerText()).includes('без 3D'))
   check('2D fallback does not overflow horizontally', await fallbackPage.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1))
+  check('2D fallback keeps the three memory blocks', await fallbackPage.locator('.per-groups [data-group]').count() === 3)
   await fallbackPage.click('[data-start]')
   await fallbackPage.waitForSelector('[data-poster]', { timeout: 15000 })
-  check('2D mode shows a poster and the same part list', await fallbackPage.locator('[data-poster]').isVisible() && await fallbackPage.locator('.per-parts [data-part]').count() === 6)
+  check('2D mode shows a poster and the RAM install list', await fallbackPage.locator('[data-poster]').isVisible() && await fallbackPage.locator('.per-parts [data-part]').count() === 4)
   const firstPart = await fallbackPage.evaluate(() => document.querySelector('.per-parts [data-part]')?.getAttribute('data-part'))
   await fallbackPage.click(`.per-parts [data-part="${firstPart}"]`)
   await fallbackPage.waitForFunction(() => document.querySelector('.per-count')?.textContent?.includes('1'), null, { timeout: 15000 })
-  check('2D fallback runs the disassembly step by step', await fallbackPage.locator('.per-count').innerText().then(text => text.includes('1')))
+  check('2D fallback runs the install step by step', await fallbackPage.locator('.per-count').innerText().then(text => text.includes('Встановлено 1')))
+  await fallbackPage.click('[data-memory-open]')
+  await fallbackPage.waitForSelector('[data-memory-dialog]', { timeout: 15000 })
+  check('2D fallback can open the lesson table', await fallbackPage.locator('.memory-table').first().locator('tbody tr').count() === 9 && await fallbackPage.locator('.memory-table').count() === 2)
+  check('lesson table fits the phone dialog', await fallbackPage.evaluate(() => {
+    const modal = document.querySelector('.memory-modal')
+    if (!modal) return false
+    const rect = modal.getBoundingClientRect()
+    return rect.left >= 0 && rect.right <= innerWidth + 1
+  }))
+  await fallbackPage.click('[data-memory-close]')
   await noGl.close()
 
   console.log('printer lab 1440x900')
@@ -665,43 +756,37 @@ try {
     }
   }
   check('peripherals fits the phone', await mobile.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1))
-  check('phone intro shows six devices', await mobile.locator('.per-devices [data-device]').count() === 6)
+  check('phone intro shows the internal memory block', await mobile.locator('.per-devices [data-device]').count() === 3 && await mobile.locator('.per-groups [data-group]').count() === 3)
   const periStartBox = await mobile.locator('[data-start]').boundingBox()
-  check('peripherals start button inside the phone viewport', !!periStartBox && periStartBox.x >= 0 && periStartBox.x + periStartBox.width <= 390 && periStartBox.y + periStartBox.height <= 844)
+  check('memory start button inside the phone viewport', !!periStartBox && periStartBox.x >= 0 && periStartBox.x + periStartBox.width <= 390 && periStartBox.y + periStartBox.height <= 844)
+  await mobilePeriClick('[data-memory-open]')
+  await mobile.waitForSelector('[data-memory-dialog]', { timeout: 15000 })
+  check('lesson dialog fits the phone', await mobile.evaluate(() => {
+    const modal = document.querySelector('.memory-modal')
+    if (!modal) return false
+    const rect = modal.getBoundingClientRect()
+    return rect.left >= 0 && rect.right <= innerWidth + 1
+  }))
+  check('comparison tables stay inside their scroll areas', await mobile.evaluate(() => {
+    const wraps = [...document.querySelectorAll('.memory-table-wrap')]
+    return wraps.length === 2 && wraps.every(wrap => wrap.scrollWidth > wrap.clientWidth) && document.documentElement.scrollWidth <= innerWidth + 1
+  }))
+  await mobilePeriClick('[data-memory-close]')
   await mobile.waitForFunction(() => {
     const button = document.querySelector('[data-start]')
     return button && !button.disabled
   }, null, { timeout: 30000 })
   await mobilePeriClick('[data-start]')
-  await mobile.waitForFunction(() => window.__PERI__.read().state.phase === 'strip', null, { timeout: 30000 })
-  check('peripherals rail fits the phone', await mobile.evaluate(() => {
+  await mobile.waitForFunction(() => window.__PERI__.read().state.phase === 'build', null, { timeout: 30000 })
+  check('memory rail fits the phone', await mobile.evaluate(() => {
     const rail = document.querySelector('.per-rail')
     if (!rail) return false
     const rect = rail.getBoundingClientRect()
     return rect.left >= 0 && rect.right <= innerWidth + 1 && rect.bottom <= innerHeight + 1
   }))
-  check('peripherals scene renders on the phone', (await mobilePeri()).drawCalls > 0)
-  const phoneStripAudit = await makeMobileAudit()
-  for (let i = 0; i < 10; i++) {
-    const state = await mobilePeri()
-    if (state.state.phase !== 'strip') break
-    const before = state.state.strip.length
-    await mobile.waitForFunction(id => {
-      const button = document.querySelector(`[data-part="${id}"]`)
-      return button && !button.disabled
-    }, state.next, { timeout: 15000 })
-    await mobilePeriClick(`[data-part="${state.next}"]`)
-    await mobile.waitForFunction(n => {
-      const s = window.__PERI__.read().state
-      return s.phase !== 'strip' || s.strip.length > n
-    }, before, { timeout: 15000 })
-    await mobile.waitForTimeout(55)
-    await phoneStripAudit.poll()
-  }
-  await mobile.waitForFunction(() => window.__PERI__.read().state.phase === 'build', null, { timeout: 20000 })
-  await phoneStripAudit.settle('mouse/ball phone disassembly', true)
+  check('memory scene renders on the phone', (await mobilePeri()).drawCalls > 0)
   const phoneBuildAudit = await makeMobileAudit()
-  for (let i = 0; i < 10; i++) {
+  for (let i = 0; i < 6; i++) {
     const state = await mobilePeri()
     if (state.state.phase !== 'build') break
     const before = state.state.build.length
@@ -718,7 +803,12 @@ try {
     await phoneBuildAudit.poll()
   }
   await mobile.waitForFunction(() => window.__PERI__.read().state.phase === 'test', null, { timeout: 20000 })
-  await phoneBuildAudit.settle('mouse/ball phone assembly', false)
+  await phoneBuildAudit.settle('ram/ddr4 phone installation', false)
+  await mobilePeriClick('[data-power-toggle]')
+  await mobile.waitForFunction(() => window.__PERI__.read().state.powered === false, null, { timeout: 15000 })
+  check('phone power demo shows data loss for RAM', await mobile.locator('[data-power]').getAttribute('data-power') === 'gone')
+  await mobilePeriClick('[data-power-toggle]')
+  await mobile.waitForFunction(() => window.__PERI__.read().state.powered === true, null, { timeout: 15000 })
   for (let i = 0; i < 4; i++) {
     const state = await mobilePeri()
     if (state.state.phase !== 'test') break
@@ -734,14 +824,14 @@ try {
   await mobile.waitForFunction(() => window.__PERI__.read().state.phase === 'done', null, { timeout: 20000 })
   await mobile.waitForSelector('[data-done]', { state: 'visible', timeout: 15000 })
   const mobileDone = await mobilePeri()
-  check('peripherals cycle completes on the phone with three stars', mobileDone.state.stars === 3 && await mobile.isVisible('[data-done]'))
-  check('peripherals done card fits the phone', await mobile.evaluate(() => {
+  check('memory cycle completes on the phone with three stars', mobileDone.state.stars === 3 && await mobile.isVisible('[data-done]'))
+  check('memory done card fits the phone', await mobile.evaluate(() => {
     const card = document.querySelector('[data-done]')
     if (!card) return false
     const rect = card.getBoundingClientRect()
     return rect.left >= 0 && rect.right <= innerWidth + 1
   }))
-  check('peripherals done keeps no horizontal overflow on the phone', await mobile.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1))
+  check('memory done keeps no horizontal overflow on the phone', await mobile.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1))
 
   check('no runtime errors on phone', mobileErrors.length === 0)
   await phone.close()

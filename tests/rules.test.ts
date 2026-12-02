@@ -6,7 +6,7 @@ import type { Picks } from '../src/brief.ts'
 import { canPrint, inRange, initialPrinterState, printSeconds, printer, scoreFor, starsFor } from '../src/printer-state.ts'
 import { TECH_IDS, TECHNOLOGIES } from '../src/printer-config.ts'
 import { buildOrder, initialPeriState, nextBuildPart, nextStripPart, peri, questionsOf, scoreFor as periScore, starsFor as periStars, stripOrder } from '../src/peri-state.ts'
-import { DEVICES, DEVICE_IDS } from '../src/peri-config.ts'
+import { DEVICES, DEVICE_IDS, DEVICE_GROUPS, flowOf, groupOf } from '../src/peri-config.ts'
 import type { LabState } from '../src/state.ts'
 import type { PartId } from '../src/config.ts'
 
@@ -380,14 +380,24 @@ for (const id of TECH_IDS) {
 }
 printer.reset()
 
-// Peripherals lab: every device keeps the same strip -> build -> test cycle.
+// Memory lab: internal install flow, external teardown and the same test cycle.
 peri.reset()
 assert.equal(peri.get().phase, 'intro')
-assert.equal(peri.get().device, 'mouse')
-assert.equal(peri.get().variant, 'ball')
+assert.equal(peri.get().device, 'ram')
+assert.equal(peri.get().variant, 'ddr4')
+assert.equal(flowOf('ram'), 'install')
+assert.equal(flowOf('ssd'), 'teardown')
+assert.equal(groupOf('ram'), 'internal')
+assert.equal(groupOf('usb'), 'external')
+assert.equal(groupOf('mouse'), 'peripheral')
+assert.equal(DEVICE_GROUPS.length, 3)
+assert.deepEqual(DEVICE_GROUPS.map(group => group.ids.length), [3, 4, 4])
+assert.equal(DEVICES.ram.variants[0].volatile, true)
+assert.equal(DEVICES.rom.variants[0].volatile, undefined)
+assert(DEVICES.ram.variants[0].metrics?.length === 3)
 assert.equal(peri.selectVariant('nope'), false)
-assert.equal(peri.selectVariant('laser'), true)
-assert.equal(peri.get().variant, 'laser')
+assert.equal(peri.selectVariant('ddr5'), true)
+assert.equal(peri.get().variant, 'ddr5')
 assert.equal(peri.selectDevice('keyboard'), true)
 assert.equal(peri.get().variant, 'membrane')
 assert.equal(peri.selectVariant('mechanical'), true)
@@ -439,6 +449,27 @@ assert.equal(peri.get().phase, 'intro')
 assert.equal(peri.get().device, 'keyboard')
 assert.equal(peri.get().variant, 'mechanical')
 
+// RAM starts in the install phase: empty slots, parts go straight in.
+peri.reset()
+assert.equal(peri.start(), true)
+assert.equal(peri.get().phase, 'build')
+assert.equal(peri.get().strip.length, 0)
+assert.equal(peri.pick('dimm-b'), false)
+assert.equal(peri.get().slips, 1)
+for (const part of buildOrder(DEVICES.ram, 'ddr4')) assert.equal(peri.pick(part.id), true)
+assert.equal(peri.get().phase, 'test')
+// Power is on by default and can be toggled during the check.
+assert.equal(peri.get().powered, true)
+assert.equal(peri.setPower(false), true)
+assert.equal(peri.get().powered, false)
+assert.equal(peri.setPower(true), true)
+for (const question of questionsOf(DEVICES.ram, 'ddr4')) assert.equal(peri.answer(question.answer), true)
+assert.equal(peri.get().phase, 'done')
+assert.equal(peri.get().powered, true)
+assert.equal(peri.get().score, 95)
+peri.restart()
+assert.equal(peri.get().phase, 'build')
+
 // Every device and variant completes a clean run with three stars.
 for (const id of DEVICE_IDS) {
   peri.reset()
@@ -446,15 +477,21 @@ for (const id of DEVICE_IDS) {
   for (const variant of DEVICES[id].variants) {
     assert.equal(peri.selectVariant(variant.id), true)
     assert.equal(peri.get().variant, variant.id)
-    assert(variant.parts.length >= 5)
-    assert.equal(questionsOf(DEVICES[id], variant.id).length, 2)
+    assert(variant.parts.length >= 3)
+    assert(questionsOf(DEVICES[id], variant.id).length >= 2)
     assert.equal(peri.start(), true)
-    assert.equal(peri.get().phase, 'strip')
-    assert.equal(nextStripPart(peri.get()), variant.parts[0].id)
-    for (const part of variant.parts) assert.equal(peri.pick(part.id), true)
-    assert.equal(peri.get().phase, 'build')
-    assert.equal(nextBuildPart(peri.get()), buildOrder(DEVICES[id], variant.id)[0].id)
-    for (const part of buildOrder(DEVICES[id], variant.id)) assert.equal(peri.pick(part.id), true)
+    if (flowOf(id) === 'install') {
+      assert.equal(peri.get().phase, 'build')
+      assert.equal(nextBuildPart(peri.get()), variant.parts[0].id)
+      for (const part of buildOrder(DEVICES[id], variant.id)) assert.equal(peri.pick(part.id), true)
+    } else {
+      assert.equal(peri.get().phase, 'strip')
+      assert.equal(nextStripPart(peri.get()), variant.parts[0].id)
+      for (const part of variant.parts) assert.equal(peri.pick(part.id), true)
+      assert.equal(peri.get().phase, 'build')
+      assert.equal(nextBuildPart(peri.get()), buildOrder(DEVICES[id], variant.id)[0].id)
+      for (const part of buildOrder(DEVICES[id], variant.id)) assert.equal(peri.pick(part.id), true)
+    }
     assert.equal(peri.get().phase, 'test')
     for (const question of questionsOf(DEVICES[id], variant.id)) assert.equal(peri.answer(question.answer), true)
     assert.equal(peri.get().phase, 'done')
@@ -466,7 +503,7 @@ for (const id of DEVICE_IDS) {
   }
 }
 assert.equal(initialPeriState('hdd').variant, 'hdd35')
-assert.equal(initialPeriState().device, 'mouse')
+assert.equal(initialPeriState().device, 'ram')
 peri.reset()
 
-console.log('Rules passed: slot distance, orientation, dependencies, panel interlock, port compatibility, workplace zones, power requirements, duplicate operations and stale epochs.\nDifficulty modes passed: control timer, error counting, hidden hints, training without timer, hint reset.\nGamification passed: points and combo, mistake penalty, mission progression and bonus, stars, teardown run scoring.\nKits passed: mini clearance rule, variant slot and size, installed-part locks, reset persistence and incompatible draft rejection.\nBrief passed: budget tiers, catalogue totals, socket/memory/clearance/PSU validation, need fit, over-budget verdict, kit mapping and one-time reward.\nPrinter passed: six technologies, material presets, FDM leveling and temperature guard, prep tasks, print runs, scoring and stars.\nPeripherals passed: six devices and their variants, ordered disassembly and reversed assembly, mistakes, quiz, scoring, stars, restart, home and clean runs.')
+console.log('Rules passed: slot distance, orientation, dependencies, panel interlock, port compatibility, workplace zones, power requirements, duplicate operations and stale epochs.\nDifficulty modes passed: control timer, error counting, hidden hints, training without timer, hint reset.\nGamification passed: points and combo, mistake penalty, mission progression and bonus, stars, teardown run scoring.\nKits passed: mini clearance rule, variant slot and size, installed-part locks, reset persistence and incompatible draft rejection.\nBrief passed: budget tiers, catalogue totals, socket/memory/clearance/PSU validation, need fit, over-budget verdict, kit mapping and one-time reward.\nPrinter passed: six technologies, material presets, FDM leveling and temperature guard, prep tasks, print runs, scoring and stars.\nMemory passed: internal and external groups, RAM install flow, DDR4/DDR5, ROM/BIOS, cache, HDD, three SSD formats, USB and microSD, ordered disassembly and reversed assembly, power toggle, mistakes, quiz, scoring, stars, restart, home and clean runs.')

@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { DEVICES } from './peri-config'
+import { DEVICES, flowOf } from './peri-config'
 import type { DeviceId } from './peri-config'
 import { makeSync } from './peri-sync'
 import type { DeviceModel, PartRig } from './peri-types'
@@ -80,7 +80,7 @@ export async function loadDevice(device: DeviceId, variant: string, lod = lowTie
   }))
 
   const order = DEVICES[device].variants.find(item => item.id === variant)?.parts.map(part => part.id) ?? []
-  const sync = makeSync(rigs, order)
+  const sync = makeSync(rigs, order, undefined, { install: flowOf(device) === 'install' })
   return {
     root,
     camera: new THREE.Vector3().fromArray(extras.camera),

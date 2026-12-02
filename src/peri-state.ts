@@ -1,4 +1,4 @@
-import { COPY_PERI, DEVICES } from './peri-config.ts'
+import { COPY_PERI, DEVICES, flowOf } from './peri-config.ts'
 import type { Device, DeviceId, DevicePart, DeviceQuestion, DeviceVariant, PeriPhase } from './peri-config.ts'
 
 export interface PeriNotice { text: string; kind: 'info' | 'success' | 'error' }
@@ -16,6 +16,7 @@ export interface PeriState {
   stars: number
   notice: PeriNotice | null
   lastPart: string | null
+  powered: boolean
 }
 export interface PeriBest {
   score: number
@@ -29,12 +30,13 @@ export const deviceOf = (id: DeviceId): Device => DEVICES[id]
 export const variantOf = (device: Device, id: string): DeviceVariant =>
   device.variants.find(item => item.id === id) ?? device.variants[0]
 
-export const initialPeriState = (device: DeviceId = 'mouse', variant?: string): PeriState => {
+export const initialPeriState = (device: DeviceId = 'ram', variant?: string): PeriState => {
   const info = deviceOf(device)
   return {
     device, variant: variant ?? info.variants[0].id,
     phase: 'intro', strip: [], build: [], answers: [], slips: 0,
-    startedAt: null, finishedAt: null, score: 0, stars: 0, notice: null, lastPart: null
+    startedAt: null, finishedAt: null, score: 0, stars: 0, notice: null, lastPart: null,
+    powered: true
   }
 }
 
@@ -48,7 +50,10 @@ const currentDevice = () => deviceOf(state.device)
 const currentVariant = () => variantOf(currentDevice(), state.variant)
 
 export const stripOrder = (device: Device, variant: string): DevicePart[] => variantOf(device, variant).parts
-export const buildOrder = (device: Device, variant: string): DevicePart[] => [...variantOf(device, variant).parts].reverse()
+export const buildOrder = (device: Device, variant: string): DevicePart[] =>
+  flowOf(device.id) === 'install'
+    ? variantOf(device, variant).parts
+    : [...variantOf(device, variant).parts].reverse()
 export const questionsOf = (device: Device, variant: string): DeviceQuestion[] => variantOf(device, variant).questions
 export const nextStripPart = (s: PeriState): string | null => stripOrder(deviceOf(s.device), s.variant)[s.strip.length]?.id ?? null
 export const nextBuildPart = (s: PeriState): string | null => buildOrder(deviceOf(s.device), s.variant)[s.build.length]?.id ?? null
@@ -101,10 +106,12 @@ export const peri = {
   },
   start() {
     if (state.phase !== 'intro' && state.phase !== 'done') return false
+    const install = flowOf(state.device) === 'install'
     emit({
-      phase: 'strip', strip: [], build: [], answers: [], slips: 0,
-      startedAt: Date.now(), finishedAt: null, score: 0, stars: 0,
-      notice: { text: COPY_PERI.strip.text, kind: 'info' }, lastPart: null
+      phase: install ? 'build' : 'strip', strip: [], build: [], answers: [], slips: 0,
+      startedAt: Date.now(), finishedAt: null, score: 0, stars: 0, powered: true,
+      notice: install ? { text: COPY_PERI.install.text, kind: 'info' } : { text: COPY_PERI.strip.text, kind: 'info' },
+      lastPart: null
     })
     return true
   },
@@ -134,13 +141,15 @@ export const peri = {
       return true
     }
     if (state.phase === 'build') {
+      const install = flowOf(state.device) === 'install'
+      const copy = install ? COPY_PERI.install : COPY_PERI.build
       const expected = nextBuildPart(state)
       if (!expected) return false
       if (id !== expected) {
         const name = variant.parts.find(part => part.id === expected)?.name ?? ''
         emit({
           slips: state.slips + 1, lastPart: id,
-          notice: { text: COPY_PERI.build.wrong(name), kind: 'error' }
+          notice: { text: copy.wrong(name), kind: 'error' }
         })
         return false
       }
@@ -150,7 +159,7 @@ export const peri = {
         build, lastPart: id,
         phase: done ? 'test' : 'build',
         notice: done
-          ? { text: `${COPY_PERI.build.done} ${variant.testLine}`, kind: 'success' }
+          ? { text: `${copy.done} ${variant.testLine}`, kind: 'success' }
           : { text: `${variant.parts.find(part => part.id === id)?.role ?? ''}`, kind: 'info' }
       })
       return true
@@ -180,17 +189,25 @@ export const peri = {
       finishedAt: done ? Date.now() : null,
       score: done ? score : 0,
       stars: done ? stars : 0,
+      powered: done ? true : state.powered,
       notice: { text: `${COPY_PERI.test.correct} ${question.explain}`, kind: 'success' }
     })
     return true
   },
   restart() {
     if (state.phase === 'intro') return
+    const install = flowOf(state.device) === 'install'
     emit({
-      phase: 'strip', strip: [], build: [], answers: [], slips: 0,
-      startedAt: Date.now(), finishedAt: null, score: 0, stars: 0,
-      notice: { text: COPY_PERI.strip.text, kind: 'info' }, lastPart: null
+      phase: install ? 'build' : 'strip', strip: [], build: [], answers: [], slips: 0,
+      startedAt: Date.now(), finishedAt: null, score: 0, stars: 0, powered: true,
+      notice: install ? { text: COPY_PERI.install.text, kind: 'info' } : { text: COPY_PERI.strip.text, kind: 'info' },
+      lastPart: null
     })
+  },
+  setPower(value: boolean) {
+    if (state.powered === value) return false
+    emit({ powered: value })
+    return true
   },
   home() {
     state = initialPeriState(state.device, state.variant)

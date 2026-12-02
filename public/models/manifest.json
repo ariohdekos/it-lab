@@ -1,6 +1,66 @@
 {
-  "generated": "2026-12-02T18:44:31.714Z",
+  "generated": "2026-12-02T20:28:09.077Z",
   "variants": [
+    {
+      "name": "ram-ddr4",
+      "raw": 1735288,
+      "main": 126328,
+      "lod": 93176
+    },
+    {
+      "name": "ram-ddr5",
+      "raw": 1798420,
+      "main": 131520,
+      "lod": 96628
+    },
+    {
+      "name": "rom-bios",
+      "raw": 681368,
+      "main": 64772,
+      "lod": 46688
+    },
+    {
+      "name": "cache-levels",
+      "raw": 531480,
+      "main": 46288,
+      "lod": 37236
+    },
+    {
+      "name": "hdd-hdd35",
+      "raw": 1803852,
+      "main": 142420,
+      "lod": 101244
+    },
+    {
+      "name": "ssd-sata25",
+      "raw": 1096884,
+      "main": 105720,
+      "lod": 78356
+    },
+    {
+      "name": "ssd-m2-2280",
+      "raw": 825336,
+      "main": 75324,
+      "lod": 61304
+    },
+    {
+      "name": "ssd-m2-2242",
+      "raw": 779028,
+      "main": 70296,
+      "lod": 59056
+    },
+    {
+      "name": "usb-usb30",
+      "raw": 605704,
+      "main": 54352,
+      "lod": 41776
+    },
+    {
+      "name": "microsd-uhs1",
+      "raw": 430020,
+      "main": 41784,
+      "lod": 35528
+    },
     {
       "name": "mouse-ball",
       "raw": 2065356,
@@ -48,18 +108,6 @@
       "raw": 1222024,
       "main": 104044,
       "lod": 76560
-    },
-    {
-      "name": "hdd-hdd35",
-      "raw": 1803856,
-      "main": 142420,
-      "lod": 101244
-    },
-    {
-      "name": "ssd-sata25",
-      "raw": 909088,
-      "main": 90608,
-      "lod": 70276
     }
   ]
 }

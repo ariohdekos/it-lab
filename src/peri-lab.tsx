@@ -1,26 +1,30 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import {
-  ArrowUpRight, Camera, Check, ChevronLeft, ChevronRight, HardDrive, Keyboard, Lightbulb, MemoryStick, Mic, Mouse, RotateCcw, Star, TriangleAlert
+  ArrowUpRight, BookOpen, Camera, Check, ChevronLeft, ChevronRight, CreditCard, Disc3, HardDrive,
+  Keyboard, Layers, Lightbulb, MemoryStick, Mic, Microchip, Mouse, RotateCcw, Star, TriangleAlert, Usb
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
-import { COPY_PERI, DEVICES, DEVICE_IDS } from './peri-config'
+import { COPY_PERI, DEVICES, DEVICE_GROUPS, flowOf, groupOf } from './peri-config'
 import type { Device, DeviceId, DevicePart, DeviceVariant } from './peri-config'
 import { PHOTOS, photoUrl } from './peri-photos'
 import { buildOrder, peri, readBest, stripOrder, variantOf, questionsOf } from './peri-state'
 import { PeriScene } from './peri-scene'
+import { MemoryDialog, PowerDemo } from './peri-memory'
 import './peri.css'
 
 const usePeri = () => useSyncExternalStore(peri.subscribe, peri.get)
 const STEP_OF = { intro: 0, strip: 0, build: 1, test: 2, done: 3 } as const
 const DEVICE_ICONS: Record<DeviceId, LucideIcon> = {
-  mouse: Mouse, keyboard: Keyboard, webcam: Camera, mic: Mic, hdd: HardDrive, ssd: MemoryStick
+  ram: MemoryStick, rom: Microchip, cache: Layers, hdd: Disc3, ssd: HardDrive,
+  usb: Usb, microsd: CreditCard, mouse: Mouse, keyboard: Keyboard, webcam: Camera, mic: Mic
 }
 
-function PartList({ parts, done, current, mode, fallback, onPick }: {
+function PartList({ parts, done, current, mode, install, fallback, onPick }: {
   parts: DevicePart[]
   done: string[]
   current: string | null
   mode: 'strip' | 'build'
+  install: boolean
   fallback: boolean
   onPick: (id: string) => void
 }) {
@@ -42,7 +46,7 @@ function PartList({ parts, done, current, mode, fallback, onPick }: {
               <span className="per-part-copy">
                 <b>{item.name}</b>
                 {isDone && <small>{item.role}</small>}
-                {isCurrent && <small>{fallback ? 'Натисніть цю деталь у списку' : mode === 'strip' ? 'Натисніть на деталь у моделі або тут' : 'Поверніть деталь на місце'}</small>}
+                {isCurrent && <small>{fallback ? 'Натисніть цю деталь у списку' : install ? 'Поставте деталь на місце' : mode === 'strip' ? 'Натисніть на деталь у моделі або тут' : 'Поверніть деталь на місце'}</small>}
               </span>
               {isCurrent && <ChevronRight size={15} className="per-part-go"/>}
             </button>
@@ -61,6 +65,17 @@ function IntroFacts({ device, variant }: { device: Device; variant: DeviceVarian
         <span><b>{COPY_PERI.facts.use}</b>{device.use}</span>
         <span><b>{COPY_PERI.facts.parts}</b>{variant.parts.length} деталей</span>
       </div>
+      {variant.metrics && (
+        <div className="per-metrics" aria-label={COPY_PERI.facts.speed}>
+          {variant.metrics.map(item => (
+            <div className="per-metric" key={item.label}>
+              <span>{item.label}</span>
+              <b>{item.value}</b>
+              <i aria-hidden><em style={{ width: `${Math.max(2, item.percent)}%` }}/></i>
+            </div>
+          ))}
+        </div>
+      )}
       <p className="per-tip"><Lightbulb size={13}/><span><b>{COPY_PERI.facts.tip}.</b> {variant.fact}</span></p>
     </div>
   )
@@ -132,10 +147,17 @@ export function PeriLab() {
   const hostRef = useRef<HTMLDivElement>(null)
   const [ready, setReady] = useState(false)
   const [fallback, setFallback] = useState(false)
+  const [memoryOpen, setMemoryOpen] = useState(false)
   const device = DEVICES[s.device]
   const variant = variantOf(device, s.variant)
+  const install = flowOf(s.device) === 'install'
+  const group = groupOf(s.device)
+  const groupInfo = DEVICE_GROUPS.find(item => item.id === group) ?? DEVICE_GROUPS[0]
   const started = s.phase !== 'intro'
-  const step = STEP_OF[s.phase]
+  const step = install
+    ? s.phase === 'build' ? 0 : s.phase === 'test' ? 1 : s.phase === 'done' ? 2 : 0
+    : STEP_OF[s.phase]
+  const steps = install ? COPY_PERI.stepsInstall : COPY_PERI.steps
   const parts = stripOrder(device, s.variant)
   const order = s.phase === 'build' || s.phase === 'test' || s.phase === 'done'
     ? buildOrder(device, s.variant)
@@ -147,6 +169,8 @@ export function PeriLab() {
   const question = s.phase === 'test' ? questionsOf(device, s.variant)[s.answers.length] : null
   const best = s.phase === 'done' ? readBest(s.device, s.variant) : null
   const DeviceIcon = DEVICE_ICONS[s.device]
+  const memory = group !== 'peripheral'
+  const buildCopy = install ? COPY_PERI.install : COPY_PERI.build
 
   useEffect(() => {
     const host = hostRef.current
@@ -162,7 +186,7 @@ export function PeriLab() {
   }, [])
 
   return (
-    <div className={`per phase-${s.phase} dev-${s.device} ${started ? 'started' : 'intro'} ${fallback ? 'mode-2d' : ''}`}>
+    <div className={`per phase-${s.phase} dev-${s.device} ${started ? 'started' : 'intro'} ${fallback ? 'mode-2d' : ''} ${s.powered ? '' : 'power-off'}`}>
       <main className="per-stage" ref={hostRef}/>
       {fallback && started && <FallbackPoster device={device} variant={variant} done={doneIds} current={current}/>}
 
@@ -172,6 +196,12 @@ export function PeriLab() {
           <span className="brand-name"><b>{COPY_PERI.brand}</b></span>
         </a>
         <div className="per-header-tools">
+          <button
+            type="button" className="per-memory-open" data-memory-open aria-haspopup="dialog"
+            onClick={() => setMemoryOpen(true)} title={COPY_PERI.hero.memory}
+          >
+            <BookOpen size={12}/><span>Конспект</span>
+          </button>
           <nav className="crumbs" aria-label="Навігація">
             <a className="crumbs-back" href="#/" title="Усі лабораторії" aria-label="Усі лабораторії">
               <ChevronLeft size={13} aria-hidden/><span>Лабораторії</span>
@@ -195,8 +225,21 @@ export function PeriLab() {
           <h1 id="per-hero-title">{COPY_PERI.hero.titleFirst} <em>{COPY_PERI.hero.titleEm}</em></h1>
           <p>{fallback ? COPY_PERI.hero.lead2d : COPY_PERI.hero.lead}</p>
 
-          <div className="per-devices" role="radiogroup" aria-label={COPY_PERI.hero.picker}>
-            {DEVICE_IDS.map(id => {
+          <div className="per-groups" role="group" aria-label={COPY_PERI.hero.group}>
+            {DEVICE_GROUPS.map(item => (
+              <button
+                key={item.id} type="button" data-group={item.id} aria-pressed={group === item.id}
+                className={group === item.id ? 'active' : ''}
+                onClick={() => peri.selectDevice(item.ids[0])}
+              >
+                {item.tab}
+              </button>
+            ))}
+          </div>
+          <p className="per-group-lead">{groupInfo.lead}</p>
+
+          <div className="per-devices" role="radiogroup" aria-label={COPY_PERI.hero.picker} data-count={groupInfo.ids.length}>
+            {groupInfo.ids.map(id => {
               const item = DEVICES[id]
               const Icon = DEVICE_ICONS[id]
               return (
@@ -237,7 +280,10 @@ export function PeriLab() {
           {fallback && <p className="per-fallback" role="status">{COPY_PERI.fallback}</p>}
 
           <button className="start-button" data-start type="button" onClick={() => peri.start()} disabled={!ready && !fallback}>
-            <span>{fallback ? COPY_PERI.fallbackStart : COPY_PERI.hero.start}</span><ArrowUpRight size={18}/>
+            <span>{fallback ? COPY_PERI.fallbackStart : install ? COPY_PERI.hero.startInstall : COPY_PERI.hero.start}</span><ArrowUpRight size={18}/>
+          </button>
+          <button className="per-memory-link" type="button" data-memory-open aria-haspopup="dialog" onClick={() => setMemoryOpen(true)}>
+            <BookOpen size={14}/>{COPY_PERI.hero.memory}<span>· самоперевірка</span>
           </button>
           {!ready && !fallback && <p className="scene-status" role="status"><i/>Готуємо 3D-сцену…</p>}
           {!fallback && <p className="per-hero-note">{COPY_PERI.hero.note}</p>}
@@ -246,9 +292,9 @@ export function PeriLab() {
 
       {started && (
         <aside className="per-rail" aria-label="Етапи лабораторії">
-          <h1 className="per-sr-only">{device.name}: розберіть, зберіть і перевірте пристрій</h1>
+          <h1 className="per-sr-only">{device.name}: {install ? 'встановіть і перевірте пристрій' : 'розберіть, зберіть і перевірте пристрій'}</h1>
           <ol className="per-steps">
-            {COPY_PERI.steps.map((label, index) => (
+            {steps.map((label, index) => (
               <li key={label} className={`${step === index ? 'active' : ''} ${step > index ? 'done' : ''}`} aria-current={step === index ? 'step' : undefined}>
                 <i>{step > index ? <Check size={10}/> : String(index + 1).padStart(2, '0')}</i>{label}
               </li>
@@ -258,16 +304,16 @@ export function PeriLab() {
           {(s.phase === 'strip' || s.phase === 'build') && (
             <div className="per-card" data-phase={s.phase} data-device={s.device} data-variant={s.variant}>
               <div className="per-card-head">
-                <span className="per-chip">{s.phase === 'strip' ? 'Розбір' : 'Збирання'}</span>
+                <span className="per-chip">{s.phase === 'strip' ? 'Розбір' : install ? 'Встановлення' : 'Збирання'}</span>
                 <span className="per-count">
-                  {s.phase === 'strip' ? COPY_PERI.strip.progress(s.strip.length, parts.length) : COPY_PERI.build.progress(s.build.length, parts.length)}
+                  {s.phase === 'strip' ? COPY_PERI.strip.progress(s.strip.length, parts.length) : buildCopy.progress(s.build.length, parts.length)}
                 </span>
               </div>
-              <h2>{s.phase === 'strip' ? COPY_PERI.strip.title : COPY_PERI.build.title}</h2>
-              <p>{s.phase === 'strip' ? (fallback ? COPY_PERI.strip.text2d : COPY_PERI.strip.text) : (fallback ? COPY_PERI.build.text2d : COPY_PERI.build.text)}</p>
+              <h2>{s.phase === 'strip' ? COPY_PERI.strip.title : buildCopy.title}</h2>
+              <p>{s.phase === 'strip' ? (fallback ? COPY_PERI.strip.text2d : COPY_PERI.strip.text) : (fallback ? buildCopy.text2d : buildCopy.text)}</p>
               {current && (
                 <p className="per-target">
-                  <span>{s.phase === 'strip' ? COPY_PERI.strip.target : COPY_PERI.build.target}</span>
+                  <span>{s.phase === 'strip' ? COPY_PERI.strip.target : buildCopy.target}</span>
                   <b>{parts.find(item => item.id === current)?.name}</b>
                 </p>
               )}
@@ -276,7 +322,7 @@ export function PeriLab() {
                 aria-valuemin={0} aria-valuemax={parts.length} aria-valuenow={doneIds.length}
               ><i style={{ width: `${doneIds.length / parts.length * 100}%` }}/></div>
               <PartList
-                parts={order} done={doneIds} current={current} mode={s.phase} fallback={fallback}
+                parts={order} done={doneIds} current={current} mode={s.phase} install={install} fallback={fallback}
                 onPick={id => peri.pick(id)}
               />
               <p className="per-model-hint">
@@ -293,6 +339,13 @@ export function PeriLab() {
               </div>
               <h2>{COPY_PERI.test.title}</h2>
               <p className="per-test-line"><span className="per-live"/>{variant.testLine}</p>
+              {memory && (
+                <PowerDemo
+                  volatile={Boolean(variant.volatile)}
+                  powered={s.powered}
+                  onToggle={() => peri.setPower(!s.powered)}
+                />
+              )}
               <div
                 className="per-progress" role="progressbar" aria-label="Відповіді"
                 aria-valuemin={0} aria-valuemax={questionsOf(device, s.variant).length} aria-valuenow={s.answers.length}
@@ -321,7 +374,7 @@ export function PeriLab() {
                 <b>{s.score}</b><small>{COPY_PERI.done.score}</small>
               </div>
               <div className="per-result-meta">
-                <span>{COPY_PERI.done.meta}</span>
+                <span>{install ? COPY_PERI.done.metaInstall : COPY_PERI.done.meta}</span>
                 <span>{(s.slips + s.answers.length) > 0 ? `${s.slips} помилок` : 'Без помилок'}</span>
               </div>
               {best && <p className="per-best">{COPY_PERI.done.best(best.score)}</p>}
@@ -342,6 +395,8 @@ export function PeriLab() {
           )}
         </aside>
       )}
+
+      {memoryOpen && <MemoryDialog onClose={() => setMemoryOpen(false)}/>}
 
       <footer className="per-footer">
         <span>{COPY_PERI.footer.left}</span>

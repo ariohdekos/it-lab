@@ -14,7 +14,8 @@ const isRemoved = (state: PeriState, id: string) => {
 export function makeSync(
   rigs: Map<string, PartRig>,
   order: string[],
-  extra?: (state: PeriState, dt: number, now: number, t: number) => void
+  extra?: (state: PeriState, dt: number, now: number, t: number) => void,
+  options: { install?: boolean } = {}
 ) {
   const stripRank = new Map<string, number>()
   const buildRank = new Map<string, number>()
@@ -23,6 +24,7 @@ export function makeSync(
     buildRank.set(id, order.length - 1 - index)
   })
   const ids = [...rigs.keys()]
+  const install = Boolean(options.install)
   const reduced = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
   const speed = 1 / (reduced ? .16 : .38)
   let clock = 0
@@ -30,6 +32,32 @@ export function makeSync(
     clock += dt
     if (state.phase === 'intro') {
       rigs.forEach(rig => { rig.progress = 0 })
+    } else if (install) {
+      // Installation devices start with their parts on the bench. Clicking a
+      // module or a latch seats it; the first wrong click never moves anything.
+      let seating: string | null = null
+      let lifting: string | null = null
+      for (const id of ids) {
+        const rig = rigs.get(id)
+        if (!rig) continue
+        const want = state.build.includes(id) ? 0 : 1
+        if (Math.abs(rig.progress - want) < .0001) continue
+        if (want === 0) {
+          if (seating === null || (stripRank.get(id) ?? 0) < (stripRank.get(seating) ?? 0)) seating = id
+        } else if (lifting === null || (stripRank.get(id) ?? 0) > (stripRank.get(lifting) ?? 0)) {
+          lifting = id
+        }
+      }
+      const move = seating ?? lifting
+      if (move) {
+        const rig = rigs.get(move)
+        if (rig) {
+          const step = dt * speed
+          rig.progress = move === seating
+            ? Math.max(0, rig.progress - step)
+            : Math.min(1, rig.progress + step)
+        }
+      }
     } else {
       let leaving: string | null = null
       let returning: string | null = null

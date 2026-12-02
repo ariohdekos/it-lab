@@ -1,4 +1,4 @@
-import { ArrowRight, ArrowUpRight, Cpu, Keyboard, Printer } from 'lucide-react'
+import { ArrowRight, ArrowUpRight, Cpu, MemoryStick, Printer } from 'lucide-react'
 import { BRAND } from './config'
 
 const LABS = [
@@ -13,9 +13,9 @@ const LABS = [
     tags: ['FDM · SLA · SLS', 'SLM · MJ · BJ', '6 сцен']
   },
   {
-    id: 'peripherals', number: '03', title: 'Периферія та накопичувачі', icon: Keyboard, status: 'Нове', tone: 'new',
-    text: 'Шість пристроїв поруч із комп’ютером: миша, клавіатура, веб-камера, мікрофон, HDD і SSD. Розбери кожен у 3D і збери назад.',
-    tags: ['Миша · Клавіатура', 'Камера · Мікрофон', 'HDD · SSD']
+    id: 'peripherals', number: '03', title: 'Зовнішня і внутрішня пам’ять', icon: MemoryStick, status: 'Нове', tone: 'new',
+    text: 'Внутрішня пам’ять (RAM, ROM/BIOS, кеш) і зовнішня (HDD, SSD, USB, microSD): встанови модулі, розбери накопичувачі, порівняй швидкість і енергозалежність.',
+    tags: ['RAM · ROM · Кеш', 'HDD · SSD · USB', 'microSD · тест']
   }
 ]
 
@@ -38,7 +38,7 @@ export function Hub() {
           </div>
           <div className="hub-copy">
             <p>Інтерактивні 3D-моделі до уроків інформатики: збирай пристрої, розбирайся в будові та друкуй перші моделі прямо в браузері.</p>
-            <p className="hub-hint"><ArrowRight size={14} aria-hidden/><span>Почни з лабораторії 01 — «Архітектура ПК». Далі — 3D-друк і периферія.</span></p>
+            <p className="hub-hint"><ArrowRight size={14} aria-hidden/><span>Почни з лабораторії 01 — «Архітектура ПК». Далі — 3D-друк і пам’ять.</span></p>
           </div>
         </section>
 
