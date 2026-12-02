@@ -1105,7 +1105,9 @@ function buildKeyboard(variant: string, order: string[]): DeviceModel {
       const topGeo = new RoundedBoxGeometry(.096, .026, .096, 2, .008)
       const topMat = std('#555c55', { roughness: .42, metalness: .1 })
       const stemMat = std('#c4543f', { roughness: .45, map: grainTexture('#c4543f', .12, .06, [1, 1]) })
-      const stemGeo = new THREE.BoxGeometry(.034, .045, .034)
+      // The stem stays inside the cap when the keyboard is assembled: its top
+      // sits below the legend plane, so red stems cannot poke through keycaps.
+      const stemGeo = new THREE.BoxGeometry(.034, .042, .034)
       const pinGeo = new THREE.CylinderGeometry(.005, .005, .024, 6)
       const pinMat = std('#c9b98a', { metalness: .8, roughness: .3 })
       const stabGeo = new RoundedBoxGeometry(.05, .05, .04, 2, .008)
@@ -1126,7 +1128,7 @@ function buildKeyboard(variant: string, order: string[]): DeviceModel {
           cursor += width
           add(housingMat, housingGeo, new THREE.Vector3(x, .19, z))
           add(topMat, topGeo, new THREE.Vector3(x, .242, z))
-          add(stemMat, stemGeo, new THREE.Vector3(x, .259, z))
+          add(stemMat, stemGeo, new THREE.Vector3(x, .247, z))
           add(pinMat, pinGeo, new THREE.Vector3(x - .035, .13, z + .025))
           add(pinMat, pinGeo, new THREE.Vector3(x + .035, .13, z + .025))
           if (spec.w >= 1.75) {
