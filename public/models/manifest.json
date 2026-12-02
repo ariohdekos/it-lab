@@ -1,0 +1,65 @@
+{
+  "generated": "2026-12-02T18:44:31.714Z",
+  "variants": [
+    {
+      "name": "mouse-ball",
+      "raw": 2065356,
+      "main": 158020,
+      "lod": 96332
+    },
+    {
+      "name": "mouse-optical",
+      "raw": 1879716,
+      "main": 145300,
+      "lod": 87196
+    },
+    {
+      "name": "mouse-laser",
+      "raw": 1879712,
+      "main": 145280,
+      "lod": 87176
+    },
+    {
+      "name": "keyboard-membrane",
+      "raw": 7099472,
+      "main": 496816,
+      "lod": 252492
+    },
+    {
+      "name": "keyboard-mechanical",
+      "raw": 9184144,
+      "main": 682636,
+      "lod": 324608
+    },
+    {
+      "name": "webcam-fullhd",
+      "raw": 1748684,
+      "main": 136360,
+      "lod": 85656
+    },
+    {
+      "name": "mic-dynamic",
+      "raw": 1371144,
+      "main": 105656,
+      "lod": 70372
+    },
+    {
+      "name": "mic-condenser",
+      "raw": 1222024,
+      "main": 104044,
+      "lod": 76560
+    },
+    {
+      "name": "hdd-hdd35",
+      "raw": 1803856,
+      "main": 142420,
+      "lod": 101244
+    },
+    {
+      "name": "ssd-sata25",
+      "raw": 909088,
+      "main": 90608,
+      "lod": 70276
+    }
+  ]
+}

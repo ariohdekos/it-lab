@@ -1,6 +1,5 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { LAYERS, TECHNOLOGIES } from './printer-config'
 import type { TechId } from './printer-config'
 import { buildMachine } from './printer-machines'
@@ -33,14 +32,13 @@ export class PrinterScene {
   pointer = new THREE.Vector2()
   disposed = false
   ro: ResizeObserver
-  envTarget?: THREE.WebGLRenderTarget
   canvas: HTMLCanvasElement
 
   constructor(public hostEl: HTMLElement, tech: TechId) {
     this.host = hostEl
     this.tech = tech
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' })
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75))
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5))
     this.renderer.shadowMap.enabled = true
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping
@@ -52,13 +50,6 @@ export class PrinterScene {
     this.canvas.setAttribute('aria-label', `Інтерактивна 3D-модель: ${label}`)
     this.canvas.setAttribute('role', 'img')
     hostEl.prepend(this.canvas)
-
-    const env = new RoomEnvironment()
-    const pmrem = new THREE.PMREMGenerator(this.renderer)
-    this.envTarget = pmrem.fromScene(env, .04)
-    this.scene.environment = this.envTarget.texture
-    this.scene.environmentIntensity = .5
-    env.dispose(); pmrem.dispose()
 
     this.scene.background = new THREE.Color(backdrop)
     this.scene.fog = new THREE.Fog(backdrop, 20, 44)
@@ -101,7 +92,7 @@ export class PrinterScene {
     const key = new THREE.DirectionalLight('#fff3df', 2.6)
     key.position.set(-4, 9, 6)
     key.castShadow = true
-    key.shadow.mapSize.set(2048, 2048)
+    key.shadow.mapSize.set(1024, 1024)
     key.shadow.camera.left = -7; key.shadow.camera.right = 7
     key.shadow.camera.top = 7; key.shadow.camera.bottom = -7
     key.shadow.camera.near = 1; key.shadow.camera.far = 26
@@ -299,7 +290,6 @@ export class PrinterScene {
       const list = Array.isArray(object.material) ? object.material : [object.material]
       list.forEach(disposeMaterial)
     })
-    this.envTarget?.dispose()
     this.renderer.dispose()
     this.canvas.remove()
     const holder = window as unknown as { __PRINTER__?: unknown }

@@ -122,6 +122,7 @@ try {
   check('hub links point to the labs', await page.locator('.hub-card[href="#/pc"]').count() === 1 && await page.locator('.hub-card[href="#/printer"]').count() === 1 && await page.locator('.hub-card[href="#/peripherals"]').count() === 1)
   check('hub title mentions the lab collection', (await page.title()).includes('ІТ-лабораторія'))
   check('no horizontal overflow on the hub', await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1))
+  check('hub does not download the 3D engine', await page.evaluate(() => !performance.getEntriesByType('resource').some(entry => /three-|GLTFLoader|peri-lab/.test(entry.name))))
   await page.goto(PC, { waitUntil: 'load' })
   await page.waitForFunction(() => !!window.__SCHEMA__)
   check('title mentions the lab', (await page.title()).includes('лабораторія'))
@@ -276,6 +277,22 @@ try {
   check('intro offers six devices', await page.locator('.per-devices [data-device]').count() === 6)
   check('mouse offers three sensor variants', await page.locator('.per-variants [data-variant]').count() === 3)
   check('no horizontal overflow on the peripherals intro', await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1))
+  await page.waitForFunction(() => {
+    const image = document.querySelector('.per-photo img')
+    return image && image.complete && image.naturalWidth > 0
+  }, null, { timeout: 15000 })
+  const introPhoto = await page.evaluate(() => {
+    const image = document.querySelector('.per-photo img')
+    return {
+      alt: image?.getAttribute('alt') ?? '',
+      sources: [...document.querySelectorAll('.per-photo source')].map(source => source.getAttribute('type')),
+      credit: document.querySelector('.per-photo figcaption')?.textContent ?? '',
+      link: document.querySelector('.per-photo figcaption a')?.getAttribute('href') ?? ''
+    }
+  })
+  check('intro brief shows the real device photo', introPhoto.alt.length > 12)
+  check('photo is served as AVIF and WebP', introPhoto.sources.includes('image/avif') && introPhoto.sources.includes('image/webp'))
+  check('photo carries visible attribution', introPhoto.credit.includes('CC BY') && introPhoto.link.startsWith('https://'))
   await periClick('[data-device="keyboard"]')
   await periWait(() => window.__PERI__.read().device === 'keyboard')
   check('switching device refreshes the variant picker', await page.locator('.per-variants [data-variant]').count() === 2)
@@ -447,6 +464,29 @@ try {
   await runPeri('hdd', 'hdd35')
   await runPeri('ssd', 'sata25')
   check('no runtime errors in the peripherals lab', errors.length === 0)
+
+  console.log('peripherals 2D fallback 390x844')
+  const noGl = await browser.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' })
+  await noGl.addInitScript(() => {
+    const original = HTMLCanvasElement.prototype.getContext
+    HTMLCanvasElement.prototype.getContext = function (type, ...rest) {
+      if (String(type).startsWith('webgl')) return null
+      return original.call(this, type, ...rest)
+    }
+  })
+  const fallbackPage = await noGl.newPage()
+  await fallbackPage.goto(PERI, { waitUntil: 'load' })
+  await fallbackPage.waitForSelector('.per-fallback', { timeout: 15000 })
+  check('no-WebGL intro offers the 2D mode', await fallbackPage.locator('.start-button:not([disabled])').count() === 1 && (await fallbackPage.locator('.start-button').innerText()).includes('без 3D'))
+  check('2D fallback does not overflow horizontally', await fallbackPage.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1))
+  await fallbackPage.click('[data-start]')
+  await fallbackPage.waitForSelector('[data-poster]', { timeout: 15000 })
+  check('2D mode shows a poster and the same part list', await fallbackPage.locator('[data-poster]').isVisible() && await fallbackPage.locator('.per-parts [data-part]').count() === 6)
+  const firstPart = await fallbackPage.evaluate(() => document.querySelector('.per-parts [data-part]')?.getAttribute('data-part'))
+  await fallbackPage.click(`.per-parts [data-part="${firstPart}"]`)
+  await fallbackPage.waitForFunction(() => document.querySelector('.per-count')?.textContent?.includes('1'), null, { timeout: 15000 })
+  check('2D fallback runs the disassembly step by step', await fallbackPage.locator('.per-count').innerText().then(text => text.includes('1')))
+  await noGl.close()
 
   console.log('printer lab 1440x900')
   await page.goto(PRINTER, { waitUntil: 'load' })
@@ -628,8 +668,12 @@ try {
   check('phone intro shows six devices', await mobile.locator('.per-devices [data-device]').count() === 6)
   const periStartBox = await mobile.locator('[data-start]').boundingBox()
   check('peripherals start button inside the phone viewport', !!periStartBox && periStartBox.x >= 0 && periStartBox.x + periStartBox.width <= 390 && periStartBox.y + periStartBox.height <= 844)
+  await mobile.waitForFunction(() => {
+    const button = document.querySelector('[data-start]')
+    return button && !button.disabled
+  }, null, { timeout: 30000 })
   await mobilePeriClick('[data-start]')
-  await mobile.waitForFunction(() => window.__PERI__.read().state.phase === 'strip', null, { timeout: 20000 })
+  await mobile.waitForFunction(() => window.__PERI__.read().state.phase === 'strip', null, { timeout: 30000 })
   check('peripherals rail fits the phone', await mobile.evaluate(() => {
     const rail = document.querySelector('.per-rail')
     if (!rail) return false

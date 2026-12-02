@@ -1744,3 +1744,9 @@ h1, h2, h3, p { margin-top: 0; }
   .crumbs-back { padding: 6px 2px; }
 }
 .brand, .brand-name, .brand-name b { white-space: nowrap; }
+/* Route chunk loader: shown only while a laboratory module is fetched. */
+.lab-boot {
+  min-height: 100svh; display: flex; align-items: center; justify-content: center;
+  background: var(--site-bg); color: #4f554b; font-size: calc(12px * var(--ui-text, 1));
+  letter-spacing: .4px;
+}

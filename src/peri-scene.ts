@@ -1,11 +1,11 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { DEVICES, DEVICE_IDS } from './peri-config'
 import type { DeviceId } from './peri-config'
 import { peri, nextBuildPart, nextStripPart, questionsOf } from './peri-state'
-import { buildBench, buildDevice } from './peri-models'
-import type { DeviceModel } from './peri-models'
+import { buildBench } from './peri-bench'
+import { loadDevice, lowTier } from './peri-assets'
+import type { DeviceModel } from './peri-types'
 
 const HIT_SLOP = 6
 const CLEARANCE = .002
@@ -28,8 +28,13 @@ export class PeriScene {
   scene = new THREE.Scene()
   camera = new THREE.PerspectiveCamera(40, 1, .05, 160)
   controls: OrbitControls
-  model: DeviceModel
+  model: DeviceModel | null = null
   device: DeviceId
+  ready = false
+  loading = false
+  loadToken = 0
+  onReady?: (ready: boolean) => void
+  onError?: () => void
   variant: string
   bench = new THREE.Group()
   marker = new THREE.Group()
@@ -51,19 +56,26 @@ export class PeriScene {
   pointer = new THREE.Vector2()
   disposed = false
   ro: ResizeObserver
-  envTarget?: THREE.WebGLRenderTarget
   canvas: HTMLCanvasElement
   highlight: string | null = null
 
-  constructor(public host: HTMLElement, device: DeviceId, variant: string) {
+  io?: IntersectionObserver
+  viewIo?: IntersectionObserver
+  inView = true
+  started = false
+
+  constructor(public host: HTMLElement, device: DeviceId, variant: string, hooks: { onReady?: (ready: boolean) => void; onError?: () => void } = {}) {
     this.device = device
     this.variant = variant
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' })
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75))
+    this.onReady = hooks.onReady
+    this.onError = hooks.onError
+    const low = lowTier()
+    this.renderer = new THREE.WebGLRenderer({ antialias: !low, alpha: false, powerPreference: 'high-performance' })
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, low ? 1.25 : 1.5))
     this.renderer.shadowMap.enabled = true
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap
+    this.renderer.shadowMap.type = low ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping
-    this.renderer.toneMappingExposure = 1.05
+    this.renderer.toneMappingExposure = 1.2
     const backdrop = getComputedStyle(document.documentElement).getPropertyValue('--site-bg').trim() || '#e7e3db'
     this.renderer.setClearColor(backdrop)
     this.canvas = this.renderer.domElement
@@ -71,29 +83,20 @@ export class PeriScene {
     this.canvas.setAttribute('role', 'img')
     host.prepend(this.canvas)
 
-    const env = new RoomEnvironment()
-    const pmrem = new THREE.PMREMGenerator(this.renderer)
-    this.envTarget = pmrem.fromScene(env, .04)
-    this.scene.environment = this.envTarget.texture
-    this.scene.environmentIntensity = .55
-    env.dispose(); pmrem.dispose()
-
     this.scene.background = new THREE.Color(backdrop)
     this.scene.fog = new THREE.Fog(backdrop, 24, 55)
 
     this.buildLights()
     this.bench.add(buildBench())
     this.scene.add(this.bench)
-    this.model = buildDevice(device, variant)
-    this.scene.add(this.model.root)
     this.buildMarker()
     this.scene.add(this.marker)
     this.scene.updateMatrixWorld(true)
-    this.measureModel()
 
     this.camera.aspect = Math.max(.4, host.clientWidth / Math.max(1, host.clientHeight))
-    this.updateFraming()
-    this.homeCamera()
+    this.viewTarget.set(0, .2, 0)
+    this.camera.position.set(2.1, 1.8, 2.9)
+    this.camera.lookAt(this.viewTarget)
 
     this.controls = new OrbitControls(this.camera, this.canvas)
     this.controls.target.copy(this.viewTarget)
@@ -116,29 +119,104 @@ export class PeriScene {
     ;(window as unknown as { __PERI__: unknown }).__PERI__ = {
       read: () => this.diagnostics(),
       boxes: () => this.motionSnapshot(),
-      pickAt: (x: number, y: number) => this.pickAt(x, y)
+      pickAt: (x: number, y: number) => this.pickAt(x, y),
+      stats: () => this.stats()
     }
     this.last = performance.now()
     this.frame = requestAnimationFrame(this.tick)
+
+    if (typeof IntersectionObserver === 'function') {
+      this.io = new IntersectionObserver(entries => {
+        if (entries.some(entry => entry.isIntersecting)) this.startLoad()
+      }, { rootMargin: '120px' })
+      this.io.observe(host)
+      this.viewIo = new IntersectionObserver(entries => {
+        this.inView = entries.some(entry => entry.isIntersecting)
+      }, { threshold: 0 })
+      this.viewIo.observe(host)
+      setTimeout(() => this.startLoad(), 2500)
+    } else {
+      this.startLoad()
+    }
+  }
+
+  startLoad() {
+    if (this.started) return
+    this.started = true
+    this.io?.disconnect()
+    void this.load()
+  }
+
+  private setReady(value: boolean) {
+    if (this.ready === value) return
+    this.ready = value
+    this.onReady?.(value)
+  }
+
+  async load() {
+    const token = ++this.loadToken
+    const device = this.device
+    const variant = this.variant
+    this.loading = true
+    this.setReady(false)
+    try {
+      const model = await loadDevice(device, variant)
+      if (token !== this.loadToken || this.disposed) {
+        disposeObject(model.root)
+        return
+      }
+      if (this.model) {
+        this.scene.remove(this.model.root)
+        disposeObject(this.model.root)
+      }
+      this.model = model
+      this.scene.add(model.root)
+      this.canvas.setAttribute('aria-label', `Інтерактивна 3D-модель: ${DEVICES[device].name}`)
+      this.measureModel()
+      this.frameKey = ''
+      this.framePhase = ''
+      this.updateFraming()
+      this.homeCamera()
+      this.controls.target.copy(this.viewTarget)
+      this.controls.autoRotate = false
+      this.loading = false
+      this.setReady(true)
+    } catch (error) {
+      if (token !== this.loadToken || this.disposed) return
+      this.loading = false
+      console.error('Device model failed to load', error)
+      this.onError?.()
+    }
+  }
+
+  stats() {
+    const info = this.renderer.info
+    return {
+      ready: this.ready,
+      calls: info.render.calls,
+      triangles: info.render.triangles,
+      geometries: info.memory.geometries,
+      textures: info.memory.textures,
+      programs: info.programs?.length ?? 0,
+      device: this.device,
+      variant: this.variant,
+      lowTier: lowTier()
+    }
   }
 
   buildLights() {
-    const hemi = new THREE.HemisphereLight('#f7f2e8', '#7f867c', 1.0)
-    const key = new THREE.DirectionalLight('#fff3df', 2.7)
+    const hemi = new THREE.HemisphereLight('#fff8ec', '#8a8f80', 4.2)
+    const key = new THREE.DirectionalLight('#fff3df', 4.6)
     key.position.set(-4, 9, 6)
     key.castShadow = true
-    key.shadow.mapSize.set(2048, 2048)
+    key.shadow.mapSize.set(1024, 1024)
     key.shadow.camera.left = -8; key.shadow.camera.right = 8
     key.shadow.camera.top = 8; key.shadow.camera.bottom = -8
     key.shadow.camera.near = 1; key.shadow.camera.far = 30
     key.shadow.normalBias = .02; key.shadow.bias = -.0002
-    const rim = new THREE.DirectionalLight('#e2ebe8', 1.15)
-    rim.position.set(6, 6, -6)
-    const warm = new THREE.PointLight('#ffd6b0', 16, 20, 2)
-    warm.position.set(4.2, 4.6, 3.4)
-    const front = new THREE.PointLight('#f4eee2', 8, 14, 2)
-    front.position.set(0, 2.6, 4)
-    this.scene.add(hemi, key, rim, warm, front)
+    const fill = new THREE.PointLight('#f4eee2', 20, 20, 2)
+    fill.position.set(2.8, 3.6, 4.2)
+    this.scene.add(hemi, key, fill)
   }
 
   buildMarker() {
@@ -169,23 +247,26 @@ export class PeriScene {
 
   rebuild(device: DeviceId, variant: string) {
     if (this.device === device && this.variant === variant) return
-    this.scene.remove(this.model.root)
-    disposeObject(this.model.root)
+    if (this.model) {
+      this.scene.remove(this.model.root)
+      disposeObject(this.model.root)
+      this.model = null
+    }
     this.device = device
     this.variant = variant
-    this.model = buildDevice(device, variant)
-    this.scene.add(this.model.root)
-    this.canvas.setAttribute('aria-label', `Інтерактивна 3D-модель: ${DEVICES[device].name}`)
-    this.measureModel()
+    this.rigBoxes.clear()
+    this.rigMeshBoxes.clear()
+    this.staticBoxes = []
+    this.separatePairs = []
+    this.homeBox.makeEmpty()
+    this.explodedBox.makeEmpty()
     this.frameKey = ''
     this.framePhase = ''
-    this.updateFraming()
-    this.homeCamera()
-    this.controls.target.copy(this.viewTarget)
-    this.controls.autoRotate = false
+    void this.load()
   }
 
   measureModel() {
+    if (!this.model) return
     this.model.root.updateMatrixWorld(true)
     const home = new THREE.Box3()
     const exploded = new THREE.Box3()
@@ -202,6 +283,14 @@ export class PeriScene {
         if (!mesh.isMesh || mesh.userData.ignoreBounds) return
         const material = mesh.material as THREE.Material | THREE.Material[]
         if (!Array.isArray(material) && material.transparent && material.opacity === 0) return
+        const stored = mesh.userData.solids as number[][] | undefined
+        if (Array.isArray(stored)) {
+          for (const raw of stored) {
+            if (raw.length !== 6) continue
+            solids.push(new THREE.Box3(new THREE.Vector3(raw[0], raw[1], raw[2]), new THREE.Vector3(raw[3], raw[4], raw[5])))
+          }
+          return
+        }
         const geometry = mesh.geometry
         if (!geometry.boundingBox) geometry.computeBoundingBox()
         if (!geometry.boundingBox) return
@@ -238,6 +327,7 @@ export class PeriScene {
     const state = peri.get()
     const open = state.phase === 'strip' || state.phase === 'build'
     const box = new THREE.Box3()
+    if (!this.model) return box
     if (!open) {
       box.copy(this.homeBox)
       return box
@@ -260,6 +350,12 @@ export class PeriScene {
     const width = Math.max(1, this.host.clientWidth)
     const height = Math.max(1, this.host.clientHeight)
     const narrow = width < 760
+    this.camera.aspect = width / height
+    if (!this.model) {
+      this.camera.fov = narrow ? 52 : 40
+      this.camera.setViewOffset(width, height, 0, 0, width, height)
+      return
+    }
     const phase = peri.get().phase
     const open = phase === 'strip' || phase === 'build' || phase === 'test'
     const box = this.currentBox()
@@ -293,6 +389,7 @@ export class PeriScene {
   }
 
   pickId(event: PointerEvent) {
+    if (!this.model) return null
     const rect = this.canvas.getBoundingClientRect()
     this.pointer.set(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1)
     this.ray.setFromCamera(this.pointer, this.camera)
@@ -338,9 +435,15 @@ export class PeriScene {
     if (this.disposed) return
     const dt = Math.min(.05, Math.max(0, (now - this.last) / 1000))
     this.last = now
-    this.sync(dt)
-    this.controls.update()
-    this.renderer.render(this.scene, this.camera)
+    if (document.hidden || !this.inView) {
+      this.frame = requestAnimationFrame(this.tick)
+      return
+    }
+    if (this.model && !this.loading) {
+      this.sync(dt)
+      this.controls.update()
+      this.renderer.render(this.scene, this.camera)
+    }
     this.frame = requestAnimationFrame(this.tick)
   }
 
@@ -354,6 +457,7 @@ export class PeriScene {
   sync(dt: number) {
     const state = peri.get()
     if (state.device !== this.device || state.variant !== this.variant) this.rebuild(state.device, state.variant)
+    if (!this.model) return
     const frameKey = `${state.phase}:${state.strip.length}:${state.build.length}`
     if (frameKey !== this.frameKey) {
       const reset = state.phase !== this.framePhase
@@ -412,6 +516,7 @@ export class PeriScene {
 
   partCuts() {
     const cuts: string[] = []
+    if (!this.model) return cuts
     for (const [a, b] of this.separatePairs) {
       const rigA = this.model.rigs.get(a)
       const rigB = this.model.rigs.get(b)
@@ -433,9 +538,10 @@ export class PeriScene {
   motionSnapshot() {
     const state = peri.get()
     const boxes: Record<string, { min: number[]; max: number[] }> = {}
+    if (!this.model) return { boxes, motion: {}, settled: true, phase: state.phase, cuts: [] }
     const motion: Record<string, number> = {}
     let settled = true
-    this.model.rigs.forEach((rig, id) => {
+    this.model?.rigs.forEach((rig, id) => {
       const home = this.rigBoxes.get(id)
       const box = home
         ? home.clone().translate(rig.group.position)
@@ -458,7 +564,7 @@ export class PeriScene {
     const homeBoxes: Record<string, { min: number[]; max: number[] }> = {}
     const motion: Record<string, number> = {}
     let settled = true
-    this.model.rigs.forEach((rig, id) => {
+    this.model?.rigs.forEach((rig, id) => {
       const home = this.rigBoxes.get(id)
       const box = home
         ? home.clone().translate(rig.group.position)
@@ -477,6 +583,7 @@ export class PeriScene {
       state: structuredClone(state),
       device: this.device,
       variant: this.variant,
+      ready: this.ready,
       phase: state.phase,
       next: this.targetPart(),
       drawCalls: this.renderer.info.render.calls,
@@ -494,6 +601,9 @@ export class PeriScene {
 
   dispose() {
     this.disposed = true
+    this.loadToken++
+    this.io?.disconnect()
+    this.viewIo?.disconnect()
     cancelAnimationFrame(this.frame)
     this.ro.disconnect()
     this.canvas.removeEventListener('pointerdown', this.downHandler)
@@ -509,7 +619,6 @@ export class PeriScene {
         material.dispose()
       })
     })
-    this.envTarget?.dispose()
     this.renderer.dispose()
     this.canvas.remove()
     const holder = window as unknown as { __PERI__?: unknown }

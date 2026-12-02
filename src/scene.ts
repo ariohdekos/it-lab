@@ -1,6 +1,5 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { PART_IDS, PORTS, PORT_IDS, WIRES, WIRE_IDS, COLORS, ASSEMBLY, CAMERA, DESK, TOWER, WORK, WORK_IDS, KIT_KEYS, partRest, partSize, partSlot } from './config'
 import type { Kit, KitKey, PartId, PortId, Vec3, WorkId } from './config'
 import { lab, portAvailable } from './state'
@@ -34,7 +33,7 @@ const ZONE_LABEL_SHIFT: Record<WorkId, [number, number]> = {
 const IDENTITY = new THREE.Quaternion()
 const QUALITY_KEY = 'schema-quality'
 const DPR_CAPS = [1.5, 1.25, 1]
-const SHADOW_SIZES = [2048, 1024, 512]
+const SHADOW_SIZES = [1024, 1024, 512]
 
 export class LabScene {
   renderer: THREE.WebGLRenderer
@@ -110,10 +109,6 @@ export class LabScene {
     const backdrop = getComputedStyle(document.documentElement).getPropertyValue('--site-bg').trim() || '#e7e3db'
     this.renderer.setClearColor(backdrop)
     host.prepend(this.renderer.domElement)
-    const env = new RoomEnvironment(); const pmrem = new THREE.PMREMGenerator(this.renderer)
-    const envTarget = pmrem.fromScene(env, .04); this.scene.environment = envTarget.texture; this.scene.environmentIntensity = .42
-    env.dispose(); pmrem.dispose()
-    this.onDispose = () => envTarget.dispose()
     this.scene.background = new THREE.Color(backdrop)
     this.scene.fog = new THREE.Fog(backdrop, 28, 70)
     this.scene.add(this.ambient, this.sun)
@@ -390,7 +385,7 @@ export class LabScene {
     this.cameraTo.addScaledVector(right, -shift); this.targetTo.addScaledVector(right, -shift)
   }
   dprCap() { return DPR_CAPS[this.quality] }
-  shadowSize() { return Math.min(SHADOW_SIZES[this.quality], this.mobile ? 1024 : 2048) }
+  shadowSize() { return Math.min(SHADOW_SIZES[this.quality], 1024) }
   applyQuality(tier: number) {
     this.quality = THREE.MathUtils.clamp(Math.round(tier), 0, 2)
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, this.dprCap()))
@@ -737,7 +732,6 @@ export class LabScene {
     sound.update(s.sound, s.power !== 'off')
     this.workmat.visible = s.phase !== 'intro'
     this.rim.intensity = s.phase === 'intro' ? 1.6 : 0
-    this.scene.environmentIntensity = s.phase === 'intro' ? .6 : .42
     if (!this.drag && !this.workDrag && !this.wireDrag) this.controls.enabled = true
     if (this.cameraMoving) {
       const k = 1 - Math.exp(-delta * 3.7)

@@ -5,6 +5,7 @@ import {
 import type { LucideIcon } from 'lucide-react'
 import { COPY_PERI, DEVICES, DEVICE_IDS } from './peri-config'
 import type { Device, DeviceId, DevicePart, DeviceVariant } from './peri-config'
+import { PHOTOS, photoUrl } from './peri-photos'
 import { buildOrder, peri, readBest, stripOrder, variantOf, questionsOf } from './peri-state'
 import { PeriScene } from './peri-scene'
 import './peri.css'
@@ -15,11 +16,12 @@ const DEVICE_ICONS: Record<DeviceId, LucideIcon> = {
   mouse: Mouse, keyboard: Keyboard, webcam: Camera, mic: Mic, hdd: HardDrive, ssd: MemoryStick
 }
 
-function PartList({ parts, done, current, mode, onPick }: {
+function PartList({ parts, done, current, mode, fallback, onPick }: {
   parts: DevicePart[]
   done: string[]
   current: string | null
   mode: 'strip' | 'build'
+  fallback: boolean
   onPick: (id: string) => void
 }) {
   return (
@@ -40,7 +42,7 @@ function PartList({ parts, done, current, mode, onPick }: {
               <span className="per-part-copy">
                 <b>{item.name}</b>
                 {isDone && <small>{item.role}</small>}
-                {isCurrent && <small>{mode === 'strip' ? 'Натисніть на деталь у моделі або тут' : 'Поверніть деталь на місце'}</small>}
+                {isCurrent && <small>{fallback ? 'Натисніть цю деталь у списку' : mode === 'strip' ? 'Натисніть на деталь у моделі або тут' : 'Поверніть деталь на місце'}</small>}
               </span>
               {isCurrent && <ChevronRight size={15} className="per-part-go"/>}
             </button>
@@ -61,6 +63,67 @@ function IntroFacts({ device, variant }: { device: Device; variant: DeviceVarian
       </div>
       <p className="per-tip"><Lightbulb size={13}/><span><b>{COPY_PERI.facts.tip}.</b> {variant.fact}</span></p>
     </div>
+  )
+}
+
+function IntroPhoto({ device }: { device: DeviceId }) {
+  const photo = PHOTOS[device]
+  const srcSet = (ext: 'avif' | 'webp') =>
+    `${photoUrl(device, 480, ext)} 480w, ${photoUrl(device, 960, ext)} 960w`
+  return (
+    <figure className="per-photo" data-photo={device}>
+      <picture>
+        <source type="image/avif" srcSet={srcSet('avif')} sizes="(max-width: 760px) 92vw, 300px"/>
+        <source type="image/webp" srcSet={srcSet('webp')} sizes="(max-width: 760px) 92vw, 300px"/>
+        <img src={photoUrl(device, 960, 'webp')} alt={photo.alt} width={960} height={600} loading="lazy" decoding="async"/>
+      </picture>
+      <figcaption>
+        <b>{photo.title}</b>
+        <span>
+          <a href={photo.sourceUrl} target="_blank" rel="noopener noreferrer">{photo.author}</a>
+          {' · '}
+          <a href={photo.licenseUrl} target="_blank" rel="noopener noreferrer">{photo.license}</a>
+        </span>
+      </figcaption>
+    </figure>
+  )
+}
+
+function FallbackPoster({ device, variant, done, current }: {
+  device: Device
+  variant: DeviceVariant
+  done: string[]
+  current: string | null
+}) {
+  const photo = PHOTOS[device.id]
+  const srcSet = (ext: 'avif' | 'webp') =>
+    `${photoUrl(device.id, 480, ext)} 480w, ${photoUrl(device.id, 960, ext)} 960w`
+  return (
+    <figure className="per-poster" data-poster>
+      <picture>
+        <source type="image/avif" srcSet={srcSet('avif')} sizes="(max-width: 760px) 92vw, 420px"/>
+        <source type="image/webp" srcSet={srcSet('webp')} sizes="(max-width: 760px) 92vw, 420px"/>
+        <img src={photoUrl(device.id, 960, 'webp')} alt={photo.alt} width={960} height={600} loading="lazy" decoding="async"/>
+      </picture>
+      <figcaption>
+        <span className="per-poster-badge">{COPY_PERI.fallbackBadge}</span>
+        <b>{device.name} · {variant.short}</b>
+        <ol className="per-poster-steps">
+          {variant.parts.map((item, index) => (
+            <li key={item.id} className={done.includes(item.id) ? 'done' : item.id === current ? 'current' : ''}>
+              <i>{done.includes(item.id) ? <Check size={9}/> : index + 1}</i>
+              <span>{item.name}</span>
+            </li>
+          ))}
+        </ol>
+        <p>{COPY_PERI.fallbackText}</p>
+        <small className="per-poster-credit">
+          <a href={photo.sourceUrl} target="_blank" rel="noopener noreferrer">{photo.author}</a>
+          {' · '}
+          <a href={photo.licenseUrl} target="_blank" rel="noopener noreferrer">{photo.license}</a>
+        </small>
+      </figcaption>
+    </figure>
   )
 }
 
@@ -90,16 +153,18 @@ export function PeriLab() {
     if (!host) return
     let scene: PeriScene | null = null
     try {
-      scene = new PeriScene(host, peri.get().device, peri.get().variant)
-      setReady(true)
-      setFallback(false)
+      scene = new PeriScene(host, peri.get().device, peri.get().variant, {
+        onReady: value => { setReady(value); if (value) setFallback(false) },
+        onError: () => { setFallback(true); setReady(false) }
+      })
     } catch { setFallback(true) }
     return () => { scene?.dispose() }
   }, [])
 
   return (
-    <div className={`per phase-${s.phase} dev-${s.device} ${started ? 'started' : 'intro'}`}>
+    <div className={`per phase-${s.phase} dev-${s.device} ${started ? 'started' : 'intro'} ${fallback ? 'mode-2d' : ''}`}>
       <main className="per-stage" ref={hostRef}/>
+      {fallback && started && <FallbackPoster device={device} variant={variant} done={doneIds} current={current}/>}
 
       <header className="per-header">
         <a className="brand" href="#/" aria-label={`${COPY_PERI.brand} — усі лабораторії`} title="Усі лабораторії">
@@ -122,11 +187,13 @@ export function PeriLab() {
         </div>
       </header>
 
+      {!started && <IntroPhoto device={s.device}/>}
+
       {!started && (
         <section className="per-hero" aria-labelledby="per-hero-title" aria-busy={!ready}>
           <div className="eyebrow"><span/>{COPY_PERI.hero.eyebrow}</div>
           <h1 id="per-hero-title">{COPY_PERI.hero.titleFirst} <em>{COPY_PERI.hero.titleEm}</em></h1>
-          <p>{COPY_PERI.hero.lead}</p>
+          <p>{fallback ? COPY_PERI.hero.lead2d : COPY_PERI.hero.lead}</p>
 
           <div className="per-devices" role="radiogroup" aria-label={COPY_PERI.hero.picker}>
             {DEVICE_IDS.map(id => {
@@ -167,12 +234,13 @@ export function PeriLab() {
 
           <IntroFacts device={device} variant={variant}/>
 
-          <button className="start-button" data-start type="button" onClick={() => peri.start()} disabled={!ready || fallback}>
-            <span>{COPY_PERI.hero.start}</span><ArrowUpRight size={18}/>
+          {fallback && <p className="per-fallback" role="status">{COPY_PERI.fallback}</p>}
+
+          <button className="start-button" data-start type="button" onClick={() => peri.start()} disabled={!ready && !fallback}>
+            <span>{fallback ? COPY_PERI.fallbackStart : COPY_PERI.hero.start}</span><ArrowUpRight size={18}/>
           </button>
           {!ready && !fallback && <p className="scene-status" role="status"><i/>Готуємо 3D-сцену…</p>}
-          <p className="per-hero-note">{COPY_PERI.hero.note}</p>
-          {fallback && <p className="per-fallback" role="alert">{COPY_PERI.fallback}</p>}
+          {!fallback && <p className="per-hero-note">{COPY_PERI.hero.note}</p>}
         </section>
       )}
 
@@ -196,7 +264,7 @@ export function PeriLab() {
                 </span>
               </div>
               <h2>{s.phase === 'strip' ? COPY_PERI.strip.title : COPY_PERI.build.title}</h2>
-              <p>{s.phase === 'strip' ? COPY_PERI.strip.text : COPY_PERI.build.text}</p>
+              <p>{s.phase === 'strip' ? (fallback ? COPY_PERI.strip.text2d : COPY_PERI.strip.text) : (fallback ? COPY_PERI.build.text2d : COPY_PERI.build.text)}</p>
               {current && (
                 <p className="per-target">
                   <span>{s.phase === 'strip' ? COPY_PERI.strip.target : COPY_PERI.build.target}</span>
@@ -208,10 +276,12 @@ export function PeriLab() {
                 aria-valuemin={0} aria-valuemax={parts.length} aria-valuenow={doneIds.length}
               ><i style={{ width: `${doneIds.length / parts.length * 100}%` }}/></div>
               <PartList
-                parts={order} done={doneIds} current={current} mode={s.phase}
+                parts={order} done={doneIds} current={current} mode={s.phase} fallback={fallback}
                 onPick={id => peri.pick(id)}
               />
-              <p className="per-model-hint"><Mouse size={12}/> Те саме можна зробити кліком по 3D-моделі.</p>
+              <p className="per-model-hint">
+                <Mouse size={12}/> {fallback ? 'Деталі вибираються у списку — 3D вимкнено.' : 'Те саме можна зробити кліком по 3D-моделі.'}
+              </p>
             </div>
           )}
 
@@ -266,7 +336,9 @@ export function PeriLab() {
           )}
 
           {s.notice && s.phase !== 'done' && (
-            <p className={`per-notice ${s.notice.kind}`} role="status" aria-live="polite">{s.notice.text}</p>
+            <p className={`per-notice ${s.notice.kind}`} role="status" aria-live="polite">
+              {fallback && s.notice.text === COPY_PERI.strip.text ? COPY_PERI.strip.text2d : s.notice.text}
+            </p>
           )}
         </aside>
       )}

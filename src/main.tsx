@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   ArrowUpRight, BookOpen, Box, Cable, Check, ChevronLeft, ChevronRight, ClipboardList, Crosshair, Flag, GraduationCap, HelpCircle, Keyboard,
@@ -14,13 +14,14 @@ import type { Difficulty, Kit, KitKey, PartId, PresetId, WorkId } from './config
 import { kitLocked, lab, progress, stars, step } from './state'
 import { TOUR, GLOSSARY } from './learn'
 import { readRecord, recordLabel, saveRecord } from './record'
-import { LabScene } from './scene'
+import type { LabScene } from './scene'
 import { SystemPanel } from './system'
 import { BriefDialog } from './brief-dialog'
 import { Hub } from './hub'
-import { PrinterLab } from './printer-lab'
-import { PeriLab } from './peri-lab'
 import './style.css'
+
+const PrinterLab = lazy(() => import('./printer-lab').then(module => ({ default: module.PrinterLab })))
+const PeriLab = lazy(() => import('./peri-lab').then(module => ({ default: module.PeriLab })))
 
 const WORK_ICONS: Record<WorkId, LucideIcon> = {
   monitor: Monitor, keyboard: Keyboard, mouse: Mouse, speakerL: Speaker, speakerR: Speaker
@@ -147,13 +148,17 @@ function PcLab() {
     const host = hostRef.current
     if (!host) return
     let scene: LabScene | null = null
-    try {
-      scene = new LabScene(host)
-      setReady(true)
-    } catch {
-      setFallback(true)
-    }
-    return () => { scene?.dispose() }
+    let alive = true
+    void import('./scene').then(({ LabScene }) => {
+      if (!alive) return
+      try {
+        scene = new LabScene(host)
+        setReady(true)
+      } catch {
+        setFallback(true)
+      }
+    }).catch(() => { if (alive) setFallback(true) })
+    return () => { alive = false; scene?.dispose() }
   }, [])
 
   useEffect(() => {
@@ -873,8 +878,8 @@ function Root() {
       : 'ІТ-лабораторія — інтерактивні 3D-лабораторії'
   }, [route])
   if (route === 'pc') return <PcLab/>
-  if (route === 'printer') return <PrinterLab/>
-  if (route === 'peripherals') return <PeriLab/>
+  if (route === 'printer') return <Suspense fallback={<div className="lab-boot" role="status">Готуємо лабораторію…</div>}><PrinterLab/></Suspense>
+  if (route === 'peripherals') return <Suspense fallback={<div className="lab-boot" role="status">Готуємо лабораторію…</div>}><PeriLab/></Suspense>
   return <Hub/>
 }
 

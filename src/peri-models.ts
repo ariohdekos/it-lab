@@ -3,23 +3,9 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { DEVICES } from './peri-config.ts'
 import type { DeviceId, PeriPhase } from './peri-config.ts'
-import type { PeriState } from './peri-state.ts'
-import { canvasTexture, contactShadow, pegboardTexture, rounded, std, woodTexture } from './printer-parts'
-
-export interface PartRig {
-  group: THREE.Group
-  offset: THREE.Vector3
-  /** 0 = seated in the device, 1 = fully moved to the exploded position. */
-  progress: number
-}
-export interface DeviceModel {
-  root: THREE.Group
-  camera: THREE.Vector3
-  target: THREE.Vector3
-  rigs: Map<string, PartRig>
-  picks: THREE.Object3D[]
-  sync: (state: PeriState, dt: number, now: number) => void
-}
+import { canvasTexture, contactShadow, rounded, std } from './printer-parts.ts'
+import { makeSync } from './peri-sync.ts'
+import type { DeviceModel, PartRig } from './peri-types.ts'
 
 /* ---------- surface helpers ---------- */
 
@@ -451,68 +437,7 @@ function shellPicks(root: THREE.Group, rigs: Map<string, PartRig>, picks: THREE.
   }
 }
 
-const isRemoved = (state: PeriState, id: string) => {
-  if (state.phase === 'intro' || state.phase === 'done') return false
-  if (state.phase === 'strip') return state.strip.includes(id)
-  return !state.build.includes(id)
-}
 const testing = (phase: PeriPhase) => phase === 'test' || phase === 'done'
-
-/* Parts leave in the order they were taught (top first) and come back in the
- * opposite order. Only one part travels at a time, so a part can never cut
- * through a neighbour that is still in place or already parked. */
-function makeSync(
-  rigs: Map<string, PartRig>,
-  order: string[],
-  extra?: (state: PeriState, dt: number, now: number, t: number) => void
-) {
-  const stripRank = new Map<string, number>()
-  const buildRank = new Map<string, number>()
-  order.forEach((id, index) => {
-    stripRank.set(id, index)
-    buildRank.set(id, order.length - 1 - index)
-  })
-  const ids = [...rigs.keys()]
-  const reduced = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
-  const speed = 1 / (reduced ? .16 : .38)
-  let clock = 0
-  return (state: PeriState, dt: number, now: number) => {
-    clock += dt
-    if (state.phase === 'intro') {
-      rigs.forEach(rig => { rig.progress = 0 })
-    } else {
-      let leaving: string | null = null
-      let returning: string | null = null
-      for (const id of ids) {
-        const rig = rigs.get(id)
-        if (!rig) continue
-        if (isRemoved(state, id)) {
-          if (rig.progress < 1 && (leaving === null || (stripRank.get(id) ?? 0) < (stripRank.get(leaving) ?? 0))) {
-            leaving = id
-          }
-        } else if (rig.progress > 0 && (returning === null || (buildRank.get(id) ?? 0) < (buildRank.get(returning) ?? 0))) {
-          returning = id
-        }
-      }
-      const move = leaving ?? returning
-      if (move) {
-        const rig = rigs.get(move)
-        if (rig) {
-          const step = dt * speed
-          rig.progress = move === leaving
-            ? Math.min(1, rig.progress + step)
-            : Math.max(0, rig.progress - step)
-        }
-      }
-    }
-    rigs.forEach(rig => {
-      const p = rig.progress
-      const eased = p * p * (3 - 2 * p)
-      rig.group.position.copy(rig.offset).multiplyScalar(eased)
-    })
-    if (extra) extra(state, dt, clock, now)
-  }
-}
 
 /* ---------- keyboard keycaps ---------- */
 
@@ -2186,69 +2111,3 @@ export function buildDevice(device: DeviceId, variant: string): DeviceModel {
   }
 }
 
-export function buildBench() {
-  const group = new THREE.Group()
-
-  const desk = new THREE.Mesh(
-    new THREE.BoxGeometry(12, .4, 8),
-    new THREE.MeshStandardMaterial({ map: woodTexture(), roughness: .76, metalness: .02 })
-  )
-  desk.position.set(0, -.2, 0)
-  desk.receiveShadow = desk.castShadow = true
-  group.add(desk)
-  const edge = new THREE.Mesh(new THREE.BoxGeometry(12.1, .06, 8.1), std('#8f7a60', { roughness: .8 }))
-  edge.position.y = -.42
-  edge.receiveShadow = true
-  group.add(edge)
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), std('#c9c4b8', { roughness: .98 }))
-  floor.rotation.x = -Math.PI / 2
-  floor.position.y = -.47
-  floor.receiveShadow = true
-  group.add(floor)
-
-  const mat = rounded(6.6, .05, 4.4, .22, std('#6d746c', { roughness: .86, map: grainTexture('#6d746c', .12, .08, [3, 2]) }))
-  mat.position.y = .005
-  mat.receiveShadow = true
-  group.add(mat)
-
-  const board = new THREE.Mesh(
-    new THREE.BoxGeometry(8.4, 3.4, .06),
-    new THREE.MeshStandardMaterial({ map: pegboardTexture(), roughness: .92, metalness: 0 })
-  )
-  board.position.set(0, 1.8, -3.7)
-  board.receiveShadow = true
-  group.add(board)
-  const trim = std('#8a7a63', { roughness: .8 })
-  group.add(new THREE.Mesh(new THREE.BoxGeometry(8.58, .09, .1), trim).translateY(3.53).translateZ(-3.7))
-  group.add(new THREE.Mesh(new THREE.BoxGeometry(8.58, .09, .1), trim).translateY(.08).translateZ(-3.7))
-
-  const steel = std('#7b807a', { metalness: .7, roughness: .32 })
-  for (let i = 0; i < 5; i++) {
-    const driver = new THREE.Group()
-    driver.add(new THREE.Mesh(new THREE.CylinderGeometry(.018, .018, .26, 10), steel).translateY(.13))
-    const handle = rounded(.055, .2, .055, .02, std(['#c25a32', '#3f6f74', '#b8a04f'][i % 3] as string))
-    handle.position.y = .38
-    driver.add(handle)
-    driver.position.set(-3.1 + i * .34, 2.25, -3.62)
-    group.add(driver)
-  }
-  const tray = rounded(1.1, .06, .6, .04, std('#3f4440', { roughness: .7 }))
-  tray.position.set(-3.8, .07, -1.6)
-  group.add(tray)
-  for (let i = 0; i < 9; i++) {
-    const screw = new THREE.Mesh(new THREE.CylinderGeometry(.03, .03, .02, 10), std('#a9ada7', { metalness: .7, roughness: .3 }))
-    screw.position.set(-4.18 + (i % 3) * .12, .11, -1.75 + Math.floor(i / 3) * .12)
-    group.add(screw)
-  }
-  const partsBox = rounded(.7, .28, .5, .03, std('#c7b8a0', { roughness: .85 }))
-  partsBox.position.set(3.9, .14, -1.6)
-  group.add(partsBox)
-  const boxLid = rounded(.74, .04, .54, .02, std('#b6a58c', { roughness: .85 }))
-  boxLid.position.set(3.9, .3, -1.6)
-  group.add(boxLid)
-
-  const shadow = contactShadow(6.8, 4.8, .4)
-  shadow.position.y = .031
-  group.add(shadow)
-  return group
-}
