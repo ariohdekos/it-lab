@@ -258,12 +258,26 @@ function PcLab() {
         {started && (
           <nav className="steps" aria-label={teardown ? 'Етапи розбирання' : 'Етапи збірки'}>
             {(teardown ? COPY.header.teardownSteps : COPY.header.steps).map((label, i) => (
-              <span key={label} className={`${stage.index === i + 1 ? 'active' : ''} ${stage.index > i + 1 ? 'done' : ''}`}><i>{String(i + 1).padStart(2, '0')}</i><b>{label}</b></span>
+              <span
+                key={label} aria-current={stage.index === i + 1 ? 'step' : undefined}
+                className={`${stage.index === i + 1 ? 'active' : ''} ${stage.index > i + 1 ? 'done' : ''}`}
+              ><i>{String(i + 1).padStart(2, '0')}</i><b>{label}</b></span>
             ))}
           </nav>
         )}
         <div className="header-tools">
-          <span className="edition">{BRAND.product} / {COPY.header.edition}</span>
+          <nav className="crumbs" aria-label="Навігація">
+            <a className="crumbs-back" href="#/" title="Усі лабораторії" aria-label="Усі лабораторії">
+              <ChevronLeft size={13} aria-hidden/><span>Лабораторії</span>
+            </a>
+            <span className="crumbs-sep" aria-hidden>/</span>
+            <span className="crumbs-current" aria-current="page">{COPY.header.edition}</span>
+          </nav>
+          {started && (
+            <button className="lab-reset" onClick={() => lab.home()} title="Повернутися до інтро" aria-label="Спочатку — повернутися до інтро">
+              <RotateCcw size={12}/><span>Спочатку</span>
+            </button>
+          )}
           {started && (
             <button className={`power-button ${on ? 'on' : ''}`} onClick={() => lab.power()} aria-label={on ? COPY.header.powerOff : COPY.header.powerOn}>
               <Power size={14}/><span>{on ? COPY.header.powerOff : COPY.header.powerOn}</span>
@@ -341,7 +355,7 @@ function PcLab() {
       </header>
 
       {!started && (
-        <section className="hero">
+        <section className="hero" aria-busy={!ready}>
           <div className="eyebrow"><span/>{COPY.hero.note}</div>
           <h1>{COPY.hero.title.firstLine}<br/><em>{COPY.hero.title.secondLine}</em></h1>
           <p>{COPY.hero.lead}</p>
@@ -362,6 +376,7 @@ function PcLab() {
           <button className="start-button" onClick={() => lab.start()} disabled={!ready || fallback}>
             <span>{COPY.hero.start}</span><ArrowUpRight size={18}/>
           </button>
+          {!ready && !fallback && <p className="scene-status" role="status"><i/>Готуємо 3D-сцену…</p>}
           <div className="hero-actions">
             <button
               className="teardown-button" onClick={() => lab.startTeardown()} disabled={!ready || fallback}
@@ -395,12 +410,12 @@ function PcLab() {
             {s.finishedAt === null ? (
               <button
                 className="progress-chip" onClick={() => setMissionsOpen(true)} title={COPY.gamify.title}
-                aria-label={`${COPY.gamify.points}: ${s.score}. ${COPY.gamify.mission(Math.min(s.missions + 1, MISSIONS.length))}`}
+                aria-label={`${COPY.gamify.points}: ${s.score} ${Math.min(s.missions + 1, MISSIONS.length)}/${MISSIONS.length}. ${COPY.gamify.mission(Math.min(s.missions + 1, MISSIONS.length))}`}
               >
                 <Star size={11}/><b>{s.score}</b>
                 {s.combo > 1 && <em>×{s.combo}</em>}
                 <i/>
-                <Flag size={11}/><span>{Math.min(s.missions + 1, MISSIONS.length)}/{MISSIONS.length}</span>
+                <Flag size={11}/>{' '}<span>{Math.min(s.missions + 1, MISSIONS.length)}/{MISSIONS.length}</span>
               </button>
             ) : (
               <>

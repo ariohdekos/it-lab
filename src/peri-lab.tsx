@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import {
-  ArrowUpRight, Camera, Check, ChevronRight, HardDrive, Keyboard, Lightbulb, MemoryStick, Mic, Mouse, RotateCcw, Star, TriangleAlert
+  ArrowUpRight, Camera, Check, ChevronLeft, ChevronRight, HardDrive, Keyboard, Lightbulb, MemoryStick, Mic, Mouse, RotateCcw, Star, TriangleAlert
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { COPY_PERI, DEVICES, DEVICE_IDS } from './peri-config'
@@ -107,18 +107,23 @@ export function PeriLab() {
           <span className="brand-name"><b>{COPY_PERI.brand}</b></span>
         </a>
         <div className="per-header-tools">
-          <span className="per-edition">{COPY_PERI.edition} / {device.name}</span>
+          <nav className="crumbs" aria-label="Навігація">
+            <a className="crumbs-back" href="#/" title="Усі лабораторії" aria-label="Усі лабораторії">
+              <ChevronLeft size={13} aria-hidden/><span>Лабораторії</span>
+            </a>
+            <span className="crumbs-sep" aria-hidden>/</span>
+            <span className="per-edition crumbs-current" aria-current="page">{COPY_PERI.edition} · {device.name}</span>
+          </nav>
           {started && (
-            <button type="button" className="per-reset" onClick={() => peri.home()}>
-              <RotateCcw size={12}/>{COPY_PERI.reset}
+            <button type="button" className="per-reset lab-reset" onClick={() => peri.home()} title="Повернутися до інтро" aria-label="Спочатку — повернутися до інтро">
+              <RotateCcw size={12}/><span>{COPY_PERI.reset}</span>
             </button>
           )}
-          <a className="per-hub-link" href="#/">Лабораторії</a>
         </div>
       </header>
 
       {!started && (
-        <section className="per-hero" aria-labelledby="per-hero-title">
+        <section className="per-hero" aria-labelledby="per-hero-title" aria-busy={!ready}>
           <div className="eyebrow"><span/>{COPY_PERI.hero.eyebrow}</div>
           <h1 id="per-hero-title">{COPY_PERI.hero.titleFirst} <em>{COPY_PERI.hero.titleEm}</em></h1>
           <p>{COPY_PERI.hero.lead}</p>
@@ -165,6 +170,7 @@ export function PeriLab() {
           <button className="start-button" data-start type="button" onClick={() => peri.start()} disabled={!ready || fallback}>
             <span>{COPY_PERI.hero.start}</span><ArrowUpRight size={18}/>
           </button>
+          {!ready && !fallback && <p className="scene-status" role="status"><i/>Готуємо 3D-сцену…</p>}
           <p className="per-hero-note">{COPY_PERI.hero.note}</p>
           {fallback && <p className="per-fallback" role="alert">{COPY_PERI.fallback}</p>}
         </section>
@@ -197,7 +203,10 @@ export function PeriLab() {
                   <b>{parts.find(item => item.id === current)?.name}</b>
                 </p>
               )}
-              <div className="per-progress" aria-hidden><i style={{ width: `${doneIds.length / parts.length * 100}%` }}/></div>
+              <div
+                className="per-progress" role="progressbar" aria-label={s.phase === 'strip' ? 'Розібрано' : 'Зібрано'}
+                aria-valuemin={0} aria-valuemax={parts.length} aria-valuenow={doneIds.length}
+              ><i style={{ width: `${doneIds.length / parts.length * 100}%` }}/></div>
               <PartList
                 parts={order} done={doneIds} current={current} mode={s.phase}
                 onPick={id => peri.pick(id)}
@@ -214,7 +223,10 @@ export function PeriLab() {
               </div>
               <h2>{COPY_PERI.test.title}</h2>
               <p className="per-test-line"><span className="per-live"/>{variant.testLine}</p>
-              <div className="per-progress" aria-hidden><i style={{ width: `${s.answers.length / questionsOf(device, s.variant).length * 100}%` }}/></div>
+              <div
+                className="per-progress" role="progressbar" aria-label="Відповіді"
+                aria-valuemin={0} aria-valuemax={questionsOf(device, s.variant).length} aria-valuenow={s.answers.length}
+              ><i style={{ width: `${s.answers.length / questionsOf(device, s.variant).length * 100}%` }}/></div>
               <div className="per-question">
                 <p>{question.text}</p>
                 <div className="per-answers" role="group" aria-label={question.text}>

@@ -1,14 +1,14 @@
-import { ArrowUpRight, Cpu, Keyboard, Printer } from 'lucide-react'
+import { ArrowRight, ArrowUpRight, Cpu, Keyboard, Printer } from 'lucide-react'
 import { BRAND } from './config'
 
 const LABS = [
   {
-    id: 'pc', number: '01', title: 'Архітектура ПК', icon: Cpu, status: 'Готово', tone: 'ready',
+    id: 'pc', number: '01', title: 'Архітектура ПК', icon: Cpu, status: 'Почни тут', tone: 'start',
     text: 'Збери комп’ютер із восьми деталей, проклади зв’язки, увімкни живлення й добери комплект під потребу та бюджет.',
     tags: ['8 деталей', '3 складності', 'Бриф']
   },
   {
-    id: 'printer', number: '02', title: '3D-принтер', icon: Printer, status: 'Готово', tone: 'ready',
+    id: 'printer', number: '02', title: '3D-принтер', icon: Printer, status: 'Далі', tone: 'ready',
     text: 'Шість технологій друку: від нитки й смоли до порошку й металу. Обери принтер, підготуй його та надрукуй модель шар за шаром.',
     tags: ['FDM · SLA · SLS', 'SLM · MJ · BJ', '6 сцен']
   },
@@ -23,18 +23,23 @@ export function Hub() {
   return (
     <div className="hub">
       <header className="hub-header">
-        <div className="brand" aria-label={BRAND.name}>
+        <div className="brand">
           <span className="brand-mark" aria-hidden><i/><i/><i/></span>
           <span className="brand-name"><b>{BRAND.name}</b></span>
         </div>
-        <span className="hub-note">8 клас · інформатика</span>
+        <span className="hub-note">7–8 клас · інформатика</span>
       </header>
 
       <main className="hub-main">
         <section className="hub-intro">
-          <div className="eyebrow"><span/>ІТ-лабораторія</div>
-          <h1>Обери <em>лабораторію</em></h1>
-          <p>Інтерактивні 3D-моделі до уроків інформатики: збирай пристрої, розбирайся в будові та друкуй перші моделі прямо в браузері.</p>
+          <div>
+            <div className="eyebrow"><span/>ІТ-лабораторія · 7–8 клас</div>
+            <h1>Обери <em>лабораторію</em></h1>
+          </div>
+          <div className="hub-copy">
+            <p>Інтерактивні 3D-моделі до уроків інформатики: збирай пристрої, розбирайся в будові та друкуй перші моделі прямо в браузері.</p>
+            <p className="hub-hint"><ArrowRight size={14} aria-hidden/><span>Почни з лабораторії 01 — «Архітектура ПК». Далі — 3D-друк і периферія.</span></p>
+          </div>
         </section>
 
         <nav className="hub-grid" aria-label="Лабораторії">
@@ -57,7 +62,7 @@ export function Hub() {
       </main>
 
       <footer className="hub-footer">
-        <span>Навчальний проєкт · інформатика 8 клас</span>
+        <span>Навчальний проєкт · інформатика 7–8 клас</span>
         <span>3D-симуляції працюють повністю у браузері</span>
       </footer>
     </div>

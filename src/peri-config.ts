@@ -366,8 +366,8 @@ export const DEVICES: Record<DeviceId, Device> = {
 }
 
 export const COPY_PERI = {
-  brand: 'ЛЮМА',
-  edition: 'ПЕРИФЕРІЯ',
+  brand: 'ІТ-лабораторія',
+  edition: 'Лабораторія 03 · периферія',
   hero: {
     eyebrow: 'Лабораторія 03 · пристрої',
     titleFirst: 'Периферія та',

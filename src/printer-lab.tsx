@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { ArrowUpRight, Check, RotateCcw, Star } from 'lucide-react'
+import { ArrowUpRight, Check, ChevronLeft, RotateCcw, Star } from 'lucide-react'
 import { COPY3D, LAYERS, TECH_IDS, TECHNOLOGIES } from './printer-config'
 import type { QualityId } from './printer-config'
 import { canPrint, printer, printSeconds, readBest } from './printer-state'
@@ -51,13 +51,23 @@ export function PrinterLab() {
           <span className="brand-name"><b>{COPY3D.brand}</b></span>
         </a>
         <div className="plab-header-tools">
-          <span className="plab-edition">{COPY3D.edition} / {tech.short}</span>
-          <a className="plab-hub-link" href="#/">Лабораторії</a>
+          <nav className="crumbs" aria-label="Навігація">
+            <a className="crumbs-back" href="#/" title="Усі лабораторії" aria-label="Усі лабораторії">
+              <ChevronLeft size={13} aria-hidden/><span>Лабораторії</span>
+            </a>
+            <span className="crumbs-sep" aria-hidden>/</span>
+            <span className="plab-edition crumbs-current" aria-current="page">{COPY3D.edition} · {tech.short}</span>
+          </nav>
+          {started && (
+            <button type="button" className="lab-reset" onClick={() => printer.reset()} title="Повернутися до інтро" aria-label="Спочатку — повернутися до інтро">
+              <RotateCcw size={12}/><span>Спочатку</span>
+            </button>
+          )}
         </div>
       </header>
 
       {!started && (
-        <section className="plab-hero plab-intro">
+        <section className="plab-hero plab-intro" aria-busy={!ready}>
           <div className="eyebrow"><span/>{COPY3D.hero.eyebrow}</div>
           <h1>{COPY3D.hero.titleFirst} <em>{COPY3D.hero.titleEm}</em></h1>
           <p>{COPY3D.hero.lead}</p>
@@ -91,6 +101,7 @@ export function PrinterLab() {
           <button className="start-button" data-start onClick={() => printer.start()} disabled={!ready || fallback}>
             <span>{COPY3D.hero.start}</span><ArrowUpRight size={18}/>
           </button>
+          {!ready && !fallback && <p className="scene-status" role="status"><i/>Готуємо 3D-сцену…</p>}
           <p className="plab-hero-note">{COPY3D.hero.note}</p>
           {fallback && <p className="plab-fallback">{COPY3D.fallback}</p>}
         </section>
@@ -100,7 +111,10 @@ export function PrinterLab() {
         <aside className="plab-rail" aria-label="Етапи підготовки принтера">
           <ol className="plab-steps">
             {tech.steps.map((label, index) => (
-              <li key={label} className={`${step === index ? 'active' : ''} ${step > index ? 'done' : ''}`}>
+              <li
+                key={label} aria-current={step === index ? 'step' : undefined}
+                className={`${step === index ? 'active' : ''} ${step > index ? 'done' : ''}`}
+              >
                 <i>{step > index ? <Check size={10}/> : String(index + 1).padStart(2, '0')}</i>{label}
               </li>
             ))}
