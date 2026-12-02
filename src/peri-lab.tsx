@@ -118,9 +118,9 @@ export function PeriLab() {
       </header>
 
       {!started && (
-        <section className="per-hero">
+        <section className="per-hero" aria-labelledby="per-hero-title">
           <div className="eyebrow"><span/>{COPY_PERI.hero.eyebrow}</div>
-          <h1>{COPY_PERI.hero.titleFirst} <em>{COPY_PERI.hero.titleEm}</em></h1>
+          <h1 id="per-hero-title">{COPY_PERI.hero.titleFirst} <em>{COPY_PERI.hero.titleEm}</em></h1>
           <p>{COPY_PERI.hero.lead}</p>
 
           <div className="per-devices" role="radiogroup" aria-label={COPY_PERI.hero.picker}>

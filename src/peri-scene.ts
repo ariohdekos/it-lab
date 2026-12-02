@@ -8,6 +8,20 @@ import { buildBench, buildDevice } from './peri-models'
 import type { DeviceModel } from './peri-models'
 
 const HIT_SLOP = 6
+const CLEARANCE = .002
+const ZERO = new THREE.Vector3()
+
+// Two solids overlap only if their boxes overlap on every axis. Checking the
+// meshes of a part instead of its whole bounding box matters for frames and
+// shells: a hollow bezel spans the same box as the layers underneath it, yet
+// its bars pass around them without touching.
+const boxesCut = (a: THREE.Box3, offsetA: THREE.Vector3, b: THREE.Box3, offsetB: THREE.Vector3) =>
+  a.min.x + offsetA.x < b.max.x + offsetB.x - CLEARANCE &&
+  b.min.x + offsetB.x < a.max.x + offsetA.x - CLEARANCE &&
+  a.min.y + offsetA.y < b.max.y + offsetB.y - CLEARANCE &&
+  b.min.y + offsetB.y < a.max.y + offsetA.y - CLEARANCE &&
+  a.min.z + offsetA.z < b.max.z + offsetB.z - CLEARANCE &&
+  b.min.z + offsetB.z < a.max.z + offsetA.z - CLEARANCE
 
 export class PeriScene {
   renderer: THREE.WebGLRenderer
@@ -27,6 +41,8 @@ export class PeriScene {
   homeBox = new THREE.Box3()
   explodedBox = new THREE.Box3()
   rigBoxes = new Map<string, THREE.Box3>()
+  rigMeshBoxes = new Map<string, THREE.Box3[]>()
+  separatePairs: Array<[string, string]> = []
   staticBoxes: THREE.Box3[] = []
   framePhase = ''
   frameKey = ''
@@ -99,6 +115,7 @@ export class PeriScene {
 
     ;(window as unknown as { __PERI__: unknown }).__PERI__ = {
       read: () => this.diagnostics(),
+      boxes: () => this.motionSnapshot(),
       pickAt: (x: number, y: number) => this.pickAt(x, y)
     }
     this.last = performance.now()
@@ -169,18 +186,42 @@ export class PeriScene {
   }
 
   measureModel() {
+    this.model.root.updateMatrixWorld(true)
     const home = new THREE.Box3()
     const exploded = new THREE.Box3()
     this.rigBoxes.clear()
+    this.rigMeshBoxes.clear()
     this.staticBoxes = []
     this.model.rigs.forEach((rig, id) => {
       const box = new THREE.Box3().setFromObject(rig.group)
       this.rigBoxes.set(id, box.clone())
+      const position = rig.group.position
+      const solids: THREE.Box3[] = []
+      rig.group.traverse(object => {
+        const mesh = object as THREE.Mesh
+        if (!mesh.isMesh || mesh.userData.ignoreBounds) return
+        const material = mesh.material as THREE.Material | THREE.Material[]
+        if (!Array.isArray(material) && material.transparent && material.opacity === 0) return
+        const geometry = mesh.geometry
+        if (!geometry.boundingBox) geometry.computeBoundingBox()
+        if (!geometry.boundingBox) return
+        solids.push(geometry.boundingBox.clone().applyMatrix4(mesh.matrixWorld).translate(position.clone().negate()))
+      })
+      this.rigMeshBoxes.set(id, solids)
       home.union(box)
       exploded.union(box.clone().translate(rig.offset))
     })
+    const ids = [...this.rigBoxes.keys()]
+    this.separatePairs = []
+    for (let i = 0; i < ids.length; i++) {
+      for (let j = i + 1; j < ids.length; j++) {
+        const a = this.rigBoxes.get(ids[i])
+        const b = this.rigBoxes.get(ids[j])
+        if (a && b && !boxesCut(a, ZERO, b, ZERO)) this.separatePairs.push([ids[i], ids[j]])
+      }
+    }
     this.model.root.children.forEach(child => {
-      if (child.userData.pick || child instanceof THREE.Group) return
+      if (child.userData.pick || child.userData.ignoreBounds || child instanceof THREE.Group) return
       if (!(child instanceof THREE.Mesh)) return
       const material = child.material as THREE.Material
       if (material.transparent && material.opacity === 0) return
@@ -369,13 +410,68 @@ export class PeriScene {
     return { x: rect.left + (point.x * .5 + .5) * rect.width, y: rect.top + (-point.y * .5 + .5) * rect.height }
   }
 
+  partCuts() {
+    const cuts: string[] = []
+    for (const [a, b] of this.separatePairs) {
+      const rigA = this.model.rigs.get(a)
+      const rigB = this.model.rigs.get(b)
+      if (!rigA || !rigB) continue
+      const listA = this.rigMeshBoxes.get(a) ?? []
+      const listB = this.rigMeshBoxes.get(b) ?? []
+      search: for (const solidA of listA) {
+        for (const solidB of listB) {
+          if (boxesCut(solidA, rigA.group.position, solidB, rigB.group.position)) {
+            cuts.push(`${a}/${b}`)
+            break search
+          }
+        }
+      }
+    }
+    return cuts
+  }
+
+  motionSnapshot() {
+    const state = peri.get()
+    const boxes: Record<string, { min: number[]; max: number[] }> = {}
+    const motion: Record<string, number> = {}
+    let settled = true
+    this.model.rigs.forEach((rig, id) => {
+      const home = this.rigBoxes.get(id)
+      const box = home
+        ? home.clone().translate(rig.group.position)
+        : new THREE.Box3().setFromObject(rig.group)
+      boxes[id] = { min: box.min.toArray(), max: box.max.toArray() }
+      motion[id] = rig.progress
+      const target = state.phase === 'strip' && state.strip.includes(id)
+        ? 1
+        : state.phase === 'build' && !state.build.includes(id) ? 1 : 0
+      if (Math.abs(rig.progress - target) > .004) settled = false
+    })
+    return { boxes, motion, settled, phase: state.phase, cuts: this.partCuts() }
+  }
+
   diagnostics() {
     this.scene.updateMatrixWorld(true)
     const state = peri.get()
     const targets: Record<string, { x: number; y: number }> = {}
+    const boxes: Record<string, { min: number[]; max: number[] }> = {}
+    const homeBoxes: Record<string, { min: number[]; max: number[] }> = {}
+    const motion: Record<string, number> = {}
+    let settled = true
     this.model.rigs.forEach((rig, id) => {
-      const box = new THREE.Box3().setFromObject(rig.group)
+      const home = this.rigBoxes.get(id)
+      const box = home
+        ? home.clone().translate(rig.group.position)
+        : new THREE.Box3().setFromObject(rig.group)
       targets[id] = this.project(box.getCenter(new THREE.Vector3()))
+      boxes[id] = { min: box.min.toArray(), max: box.max.toArray() }
+      const homeBox = this.rigBoxes.get(id)
+      if (homeBox) homeBoxes[id] = { min: homeBox.min.toArray(), max: homeBox.max.toArray() }
+      motion[id] = rig.progress
+      const target = state.phase === 'strip' && state.strip.includes(id)
+        ? 1
+        : state.phase === 'build' && !state.build.includes(id) ? 1 : 0
+      if (Math.abs(rig.progress - target) > .004) settled = false
     })
     return {
       state: structuredClone(state),
@@ -385,6 +481,11 @@ export class PeriScene {
       next: this.targetPart(),
       drawCalls: this.renderer.info.render.calls,
       targets,
+      boxes,
+      homeBoxes,
+      motion,
+      cuts: this.partCuts(),
+      settled,
       questions: questionsOf(DEVICES[this.device], this.variant),
       devices: DEVICE_IDS,
       marker: this.marker.visible ? this.project(this.marker.position) : null

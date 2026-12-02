@@ -233,8 +233,44 @@ try {
   await page.goto(PERI, { waitUntil: 'load' })
   await page.waitForFunction(() => !!window.__PERI__, null, { timeout: 20000 })
   const periRead = () => page.evaluate(() => window.__PERI__.read())
+  const periBoxes = () => page.evaluate(() => window.__PERI__.boxes())
   const periClick = selector => page.locator(selector).first().dispatchEvent('click')
   const periWait = (fn, arg, timeout = 15000) => page.waitForFunction(fn, arg, { timeout })
+  const overlaps = (a, b, eps = .002) =>
+    a.min[0] < b.max[0] - eps && b.min[0] < a.max[0] - eps &&
+    a.min[1] < b.max[1] - eps && b.min[1] < a.max[1] - eps &&
+    a.min[2] < b.max[2] - eps && b.min[2] < a.max[2] - eps
+  const pairsOf = list => list.flatMap((a, index) => list.slice(index + 1).map(b => [a, b]))
+  const makePeriAudit = async () => {
+    const start = await periRead()
+    const ids = Object.keys(start.homeBoxes)
+    const broken = new Set()
+    const sample = diag => {
+      // `cuts` is computed by the scene from the individual meshes of each
+      // part, so hollow frames passing around a layer are not false positives.
+      for (const key of diag.cuts) broken.add(key)
+    }
+    sample(start)
+    return {
+      async poll() { sample(await periBoxes()) },
+      async settle(label, finalLayout) {
+        let diag = await periBoxes()
+        let guard = 0
+        while (!diag.settled && guard++ < 600) {
+          sample(diag)
+          await page.waitForTimeout(40)
+          diag = await periBoxes()
+        }
+        sample(diag)
+        check(`${label}: parts never cut through a neighbour`, broken.size === 0)
+        if (finalLayout) {
+          const collisions = pairsOf(ids).filter(([a, b]) => overlaps(diag.boxes[a], diag.boxes[b]))
+          check(`${label}: exploded parts stay apart`, collisions.length === 0)
+        }
+        return diag
+      }
+    }
+  }
   check('peripherals route loads its own title', (await page.title()).includes('Периферія'))
   check('peripherals canvas mounted', await page.isVisible('.per-stage canvas'))
   check('intro offers six devices', await page.locator('.per-devices [data-device]').count() === 6)
@@ -247,7 +283,7 @@ try {
   await periClick('[data-device="mouse"]')
   await periWait(() => window.__PERI__.read().device === 'mouse')
 
-  const runPeri = async (device, variant, { penalty = false } = {}) => {
+  const selectPeri = async (device, variant) => {
     if ((await periRead()).device !== device) {
       await periClick(`[data-device="${device}"]`)
       await periWait(id => window.__PERI__.read().device === id, device)
@@ -256,6 +292,9 @@ try {
       await periClick(`[data-variant="${variant}"]`)
       await periWait(id => window.__PERI__.read().variant === id, variant)
     }
+  }
+  const runPeri = async (device, variant, { penalty = false } = {}) => {
+    await selectPeri(device, variant)
     await page.waitForFunction(() => {
       const button = document.querySelector('[data-start]')
       return button && !button.disabled
@@ -263,6 +302,7 @@ try {
     await periClick('[data-start]')
     await periWait(() => window.__PERI__.read().state.phase === 'strip')
     check(`${device}: scene renders after start`, (await periRead()).drawCalls > 0)
+    const stripAudit = await makePeriAudit()
 
     if (device === 'mouse') {
       const state = await periRead()
@@ -270,6 +310,8 @@ try {
       await page.mouse.click(point.x, point.y)
       await periWait(() => window.__PERI__.read().state.strip.length === 1)
       check('mouse: a click on the 3D part starts the disassembly', (await periRead()).state.slips === 0)
+      await page.waitForTimeout(60)
+      await stripAudit.poll()
     }
     for (let i = 0; i < 10; i++) {
       const state = await periRead()
@@ -284,10 +326,14 @@ try {
         const s = window.__PERI__.read().state
         return s.phase !== 'strip' || s.strip.length > n
       }, before, { timeout: 15000 })
+      await page.waitForTimeout(55)
+      await stripAudit.poll()
     }
     await periWait(() => window.__PERI__.read().state.phase === 'build')
+    await stripAudit.settle(`${device}/${variant} disassembly`, true)
     const unbuilt = await periRead()
     check(`${device}: disassembly empties the device`, unbuilt.state.strip.length === Object.keys(unbuilt.targets).length)
+    const buildAudit = await makePeriAudit()
     for (let i = 0; i < 10; i++) {
       const state = await periRead()
       if (state.state.phase !== 'build') break
@@ -301,8 +347,11 @@ try {
         const s = window.__PERI__.read().state
         return s.phase !== 'build' || s.build.length > n
       }, before, { timeout: 15000 })
+      await page.waitForTimeout(55)
+      await buildAudit.poll()
     }
     await periWait(() => window.__PERI__.read().state.phase === 'test')
+    await buildAudit.settle(`${device}/${variant} assembly`, false)
     check(`${device}: assembly returns to the test phase`, await page.isVisible('.per-card[data-phase="test"]'))
     if (penalty) {
       const state = await periRead()
@@ -335,10 +384,66 @@ try {
     await periWait(() => window.__PERI__.read().state.phase === 'intro')
   }
 
+  // Extra variants only need the teardown / assembly invariants: the same
+  // click order and the same 3D trajectories as the full runs above.
+  const auditVariant = async (device, variant) => {
+    await selectPeri(device, variant)
+    await page.waitForFunction(() => {
+      const button = document.querySelector('[data-start]')
+      return button && !button.disabled
+    }, null, { timeout: 15000 })
+    await periClick('[data-start]')
+    await periWait(() => window.__PERI__.read().state.phase === 'strip')
+    const stripAudit = await makePeriAudit()
+    for (let i = 0; i < 10; i++) {
+      const state = await periRead()
+      if (state.state.phase !== 'strip') break
+      const before = state.state.strip.length
+      await page.waitForFunction(id => {
+        const button = document.querySelector(`[data-part="${id}"]`)
+        return button && !button.disabled
+      }, state.next, { timeout: 15000 })
+      await periClick(`[data-part="${state.next}"]`)
+      await page.waitForFunction(n => {
+        const s = window.__PERI__.read().state
+        return s.phase !== 'strip' || s.strip.length > n
+      }, before, { timeout: 15000 })
+      await page.waitForTimeout(55)
+      await stripAudit.poll()
+    }
+    await periWait(() => window.__PERI__.read().state.phase === 'build')
+    await stripAudit.settle(`${device}/${variant} disassembly`, true)
+    const buildAudit = await makePeriAudit()
+    for (let i = 0; i < 10; i++) {
+      const state = await periRead()
+      if (state.state.phase !== 'build') break
+      const before = state.state.build.length
+      await page.waitForFunction(id => {
+        const button = document.querySelector(`[data-part="${id}"]`)
+        return button && !button.disabled
+      }, state.next, { timeout: 15000 })
+      await periClick(`[data-part="${state.next}"]`)
+      await page.waitForFunction(n => {
+        const s = window.__PERI__.read().state
+        return s.phase !== 'build' || s.build.length > n
+      }, before, { timeout: 15000 })
+      await page.waitForTimeout(55)
+      await buildAudit.poll()
+    }
+    await periWait(() => window.__PERI__.read().state.phase === 'test')
+    await buildAudit.settle(`${device}/${variant} assembly`, false)
+    await periClick('.per-reset')
+    await periWait(() => window.__PERI__.read().state.phase === 'intro')
+  }
+
   await runPeri('mouse', 'ball', { penalty: true })
+  await auditVariant('mouse', 'optical')
+  await auditVariant('mouse', 'laser')
   await runPeri('keyboard', 'mechanical')
+  await auditVariant('keyboard', 'membrane')
   await runPeri('webcam', 'fullhd')
   await runPeri('mic', 'condenser')
+  await auditVariant('mic', 'dynamic')
   await runPeri('hdd', 'hdd35')
   await runPeri('ssd', 'sata25')
   check('no runtime errors in the peripherals lab', errors.length === 0)
@@ -490,7 +595,35 @@ try {
   await mobile.goto(PERI, { waitUntil: 'load' })
   await mobile.waitForFunction(() => !!window.__PERI__, null, { timeout: 20000 })
   const mobilePeri = () => mobile.evaluate(() => window.__PERI__.read())
+  const mobileBoxes = () => mobile.evaluate(() => window.__PERI__.boxes())
   const mobilePeriClick = selector => mobile.locator(selector).first().dispatchEvent('click')
+  const makeMobileAudit = async () => {
+    const start = await mobilePeri()
+    const ids = Object.keys(start.homeBoxes)
+    const broken = new Set()
+    const sample = diag => {
+      for (const key of diag.cuts) broken.add(key)
+    }
+    sample(start)
+    return {
+      async poll() { sample(await mobileBoxes()) },
+      async settle(label, finalLayout) {
+        let diag = await mobileBoxes()
+        let guard = 0
+        while (!diag.settled && guard++ < 600) {
+          sample(diag)
+          await mobile.waitForTimeout(40)
+          diag = await mobileBoxes()
+        }
+        sample(diag)
+        check(`${label}: parts never cut through a neighbour`, broken.size === 0)
+        if (finalLayout) {
+          const collisions = pairsOf(ids).filter(([a, b]) => overlaps(diag.boxes[a], diag.boxes[b]))
+          check(`${label}: exploded parts stay apart`, collisions.length === 0)
+        }
+      }
+    }
+  }
   check('peripherals fits the phone', await mobile.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1))
   check('phone intro shows six devices', await mobile.locator('.per-devices [data-device]').count() === 6)
   const periStartBox = await mobile.locator('[data-start]').boundingBox()
@@ -504,6 +637,7 @@ try {
     return rect.left >= 0 && rect.right <= innerWidth + 1 && rect.bottom <= innerHeight + 1
   }))
   check('peripherals scene renders on the phone', (await mobilePeri()).drawCalls > 0)
+  const phoneStripAudit = await makeMobileAudit()
   for (let i = 0; i < 10; i++) {
     const state = await mobilePeri()
     if (state.state.phase !== 'strip') break
@@ -517,8 +651,12 @@ try {
       const s = window.__PERI__.read().state
       return s.phase !== 'strip' || s.strip.length > n
     }, before, { timeout: 15000 })
+    await mobile.waitForTimeout(55)
+    await phoneStripAudit.poll()
   }
   await mobile.waitForFunction(() => window.__PERI__.read().state.phase === 'build', null, { timeout: 20000 })
+  await phoneStripAudit.settle('mouse/ball phone disassembly', true)
+  const phoneBuildAudit = await makeMobileAudit()
   for (let i = 0; i < 10; i++) {
     const state = await mobilePeri()
     if (state.state.phase !== 'build') break
@@ -532,8 +670,11 @@ try {
       const s = window.__PERI__.read().state
       return s.phase !== 'build' || s.build.length > n
     }, before, { timeout: 15000 })
+    await mobile.waitForTimeout(55)
+    await phoneBuildAudit.poll()
   }
   await mobile.waitForFunction(() => window.__PERI__.read().state.phase === 'test', null, { timeout: 20000 })
+  await phoneBuildAudit.settle('mouse/ball phone assembly', false)
   for (let i = 0; i < 4; i++) {
     const state = await mobilePeri()
     if (state.state.phase !== 'test') break
