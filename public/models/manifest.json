@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-03T09:28:30.586Z",
+  "generated": "2026-12-03T15:38:24.873Z",
   "variants": [
     {
       "name": "ram-ddr4",
@@ -27,7 +27,7 @@
     },
     {
       "name": "hdd-hdd35",
-      "raw": 1803856,
+      "raw": 1803852,
       "main": 142420,
       "lod": 101244
     },
@@ -57,27 +57,27 @@
     },
     {
       "name": "microsd-uhs1",
-      "raw": 347208,
+      "raw": 347204,
       "main": 40084,
       "lod": 38644
     },
     {
       "name": "mouse-ball",
-      "raw": 1274032,
-      "main": 101428,
-      "lod": 67828
+      "raw": 1241424,
+      "main": 91328,
+      "lod": 62608
     },
     {
       "name": "mouse-optical",
-      "raw": 1106644,
-      "main": 94760,
-      "lod": 64688
+      "raw": 1039116,
+      "main": 83252,
+      "lod": 58976
     },
     {
       "name": "mouse-laser",
-      "raw": 1021324,
-      "main": 90120,
-      "lod": 63484
+      "raw": 952124,
+      "main": 78520,
+      "lod": 57476
     },
     {
       "name": "keyboard-membrane",

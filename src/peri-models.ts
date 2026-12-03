@@ -707,7 +707,7 @@ function buildKeyboardKeys(
  * stores half-width, height and vertical centre. Dimensions follow real
  * office mice (≈ 110 × 62 × 34 mm), so the silhouette stays flat instead of
  * the old inflated hemisphere. 1 scene unit ≈ 100 mm. */
-const mouseLoft = (stations: Array<{ z: number; w: number; h: number; y: number }>, segments = 28) => {
+const mouseLoft = (stations: Array<{ z: number; w: number; h: number; y: number }>, segments = 32, buttons: boolean | null = false) => {
   const positions: number[] = []
   const indices: number[] = []
   for (const station of stations) {
@@ -715,9 +715,14 @@ const mouseLoft = (stations: Array<{ z: number; w: number; h: number; y: number 
       const angle = i / segments * Math.PI * 2
       const ca = Math.cos(angle)
       const sa = Math.sin(angle)
-      const x = Math.sign(ca) * Math.pow(Math.abs(ca), 2 / 2.8) * station.w / 2
-      const y = station.y + Math.sign(sa) * Math.pow(Math.abs(sa), 2 / 2.8) * station.h / 2
-      positions.push(x, y, station.z)
+      let x = Math.sign(ca) * Math.pow(Math.abs(ca), 2 / 2.8) * station.w / 2
+      if (station.z >= .12 && Math.abs(i - segments / 4) === 1) {
+        x = Math.sign(ca) * (station.z > .2 && station.z < .4 ? .038 : .006)
+      }
+      const inset = buttons ? .004 : 0
+      const dip = buttons && sa > 0 ? .009 * Math.sin(Math.abs(x) / (station.w / 2) * Math.PI) : 0
+      const y = station.y + Math.sign(sa) * Math.pow(Math.abs(sa), 2 / 2.8) * station.h / 2 - dip
+      positions.push(x * (buttons ? .985 : 1), y, station.z + (station.z === .12 ? inset : 0))
     }
   }
   for (let s = 0; s < stations.length - 1; s++) {
@@ -725,8 +730,11 @@ const mouseLoft = (stations: Array<{ z: number; w: number; h: number; y: number 
     const b = (s + 1) * segments
     for (let i = 0; i < segments; i++) {
       const j = (i + 1) % segments
-      // Wind outward; the first version faced inward and the exported single-
-      // sided material culled the whole mouse shell.
+      const frontTop = stations[s].z >= .12 && i < segments / 2
+      if (buttons !== null && frontTop !== buttons) continue
+      // Leave a recessed central slot for the wheel; both button surfaces
+      // follow exactly the same contour as the rear shell.
+      if (buttons && (i === segments / 4 - 1 || i === segments / 4)) continue
       indices.push(a + i, b + j, b + i, a + i, a + j, b + j)
     }
   }
@@ -738,15 +746,19 @@ const mouseLoft = (stations: Array<{ z: number; w: number; h: number; y: number 
   positions.push(0, last.y, last.z)
   for (let i = 0; i < segments; i++) {
     const j = (i + 1) % segments
-    indices.push(startCenter, j, i)
+    if (!buttons) indices.push(startCenter, j, i)
     const offset = (stations.length - 1) * segments
-    indices.push(endCenter, offset + i, offset + j)
+    if (buttons === null || ((i < segments / 2) === buttons && !(buttons && (i === segments / 4 - 1 || i === segments / 4)))) {
+      indices.push(endCenter, offset + i, offset + j)
+    }
   }
   const geometry = new THREE.BufferGeometry()
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
   geometry.setIndex(indices)
   geometry.computeVertexNormals()
-  return geometry
+  const surface = geometry.toNonIndexed()
+  geometry.dispose()
+  return surface
 }
 
 function buildMouse(variant: string, order: string[]): DeviceModel {
@@ -788,7 +800,7 @@ function buildMouse(variant: string, order: string[]): DeviceModel {
           { z: -.54, w: .4, h: .11, y: .095 },
           { z: -.44, w: .52, h: .21, y: .12 },
           { z: -.2, w: .57, h: .27, y: .135 },
-          { z: .08, w: .56, h: .27, y: .135 },
+          { z: .12, w: .56, h: .27, y: .135 },
           { z: .32, w: .49, h: .22, y: .12 },
           { z: .5, w: .37, h: .15, y: .1 },
           { z: .57, w: .29, h: .1, y: .08 }
@@ -797,7 +809,7 @@ function buildMouse(variant: string, order: string[]): DeviceModel {
           { z: -.56, w: .36, h: .1, y: .09 },
           { z: -.46, w: .5, h: .16, y: .11 },
           { z: -.24, w: .58, h: .23, y: .135 },
-          { z: .02, w: .6, h: .25, y: .145 },
+          { z: .12, w: .6, h: .25, y: .145 },
           { z: .26, w: .56, h: .21, y: .13 },
           { z: .46, w: .46, h: .15, y: .11 },
           { z: .55, w: .34, h: .09, y: .08 }
@@ -808,30 +820,27 @@ function buildMouse(variant: string, order: string[]): DeviceModel {
 
   rig('shell', [0, 1.5, -.08], g => {
     // Slim underbody tucked below the lofted shell (no visible tray edge).
-    const base = rounded(.5, .04, .92, .03, trimMat)
-    base.position.y = .05
+    const base = new THREE.Mesh(mouseLoft(stations.map(s => ({ ...s, z: s.z * .99, w: s.w * .95, h: .035, y: .05 })), 64, null), trimMat)
     base.receiveShadow = true
     g.add(base)
-    for (const [x, z] of [[-.22, -.38], [.22, -.38], [-.22, .38], [.22, .38]] as const) {
+    const lining = new THREE.Mesh(mouseLoft(stations.map(s => ({ ...s, z: s.z * .99, w: s.w * .999, h: s.h - .035, y: s.y })), 64, null), trimMat)
+    g.add(lining)
+    for (const [x, z] of [[-.16, -.38], [.16, -.38], [-.16, .38], [.16, .38]] as const) {
       const pad = new THREE.Mesh(new THREE.CylinderGeometry(.036, .036, .018, 14), rubber)
       pad.position.set(x, .032, z)
       g.add(pad)
     }
 
-    const shell = new THREE.Mesh(mouseLoft(stations), shellMat)
+    const shell = new THREE.Mesh(mouseLoft(stations, 64), shellMat)
     shell.castShadow = shell.receiveShadow = true
     g.add(shell)
-
-    const seam = new THREE.Mesh(new THREE.BoxGeometry(.6, .008, 1.04), trimMat)
-    seam.position.set(0, .112, 0)
-    g.add(seam)
 
 
     if (!laserType) {
       // Side buttons are typical for office optical and ball mice.
       for (const [z, height] of [[-.2, .06], [.02, .055]] as const) {
         const sideButton = rounded(.022, height, .15, .009, buttonMat)
-        sideButton.position.set(-.285, .2, z)
+        sideButton.position.set(-.265, .15, z)
         g.add(sideButton)
       }
     }
@@ -846,7 +855,14 @@ function buildMouse(variant: string, order: string[]): DeviceModel {
     // Brand plate on the palm rest; each variant gets its own colour and
     // wording so the three mice stay distinguishable at a glance.
     const badge = new THREE.Mesh(new THREE.PlaneGeometry(.36, .1), new THREE.MeshStandardMaterial({
-      map: stripTexture(accent, ballType ? 'BALL' : laserType ? 'LASER' : 'LED', ballType ? 'механічна' : laserType ? 'бездротова' : 'оптична'),
+      map: canvasTexture(512, 128, (ctx, w, h) => {
+        ctx.fillStyle = shellColor
+        ctx.fillRect(0, 0, w, h)
+        ctx.fillStyle = ballType ? '#302c26' : '#f5f1e8'
+        ctx.textAlign = 'center'
+        ctx.font = 'bold 48px Arial'
+        ctx.fillText(ballType ? 'КУЛЬОВА' : laserType ? 'ЛАЗЕРНА' : 'ОПТИЧНА', w / 2, 82)
+      }),
       roughness: .8, polygonOffset: true, polygonOffsetFactor: -2
     }))
     badge.rotation.x = -Math.PI / 2
@@ -854,14 +870,10 @@ function buildMouse(variant: string, order: string[]): DeviceModel {
     g.add(badge)
 
     if (!ballType) {
-      // Red/violet sensor window on the nose: a strong, readable cue between
-      // the LED and laser versions. The actual lens is underneath.
-      const window = new THREE.Mesh(new THREE.BoxGeometry(.12, .035, .025), ledMat)
-      window.position.set(0, laserType ? .116 : .118, .575)
+      // Sensor window belongs underneath, not on the front of the mouse.
+      const window = new THREE.Mesh(new THREE.BoxGeometry(.08, .004, .1), ledMat)
+      window.position.set(0, .027, .02)
       g.add(window)
-      const windowRim = new THREE.Mesh(new THREE.BoxGeometry(.15, .05, .018), trimMat)
-      windowRim.position.set(0, laserType ? .116 : .118, .586)
-      g.add(windowRim)
       sensorGlow = window
     }
 
@@ -884,25 +896,9 @@ function buildMouse(variant: string, order: string[]): DeviceModel {
   })
 
   rig('buttons', [0, .95, .14], g => {
-    const topY = ballType ? .245 : laserType ? .232 : .222
-    const buttonZ = ballType ? .38 : laserType ? .35 : .35
-    for (const side of [-1, 1]) {
-      const button = rounded(.24, .034, .34, .028, buttonMat)
-      button.position.set(side * .135, topY, buttonZ)
-      button.rotation.x = -.07
-      button.castShadow = true
-      g.add(button)
-      const front = rounded(.22, .022, .06, .012, shellMat)
-      front.position.set(side * .135, topY - .012, buttonZ + .18)
-      front.rotation.x = -.2
-      g.add(front)
-    }
-    const split = new THREE.Mesh(new THREE.BoxGeometry(.012, .03, .32), trimMat)
-    split.position.set(0, topY + .006, buttonZ)
-    g.add(split)
-    const groove = new THREE.Mesh(new THREE.BoxGeometry(.5, .006, .34), trimMat)
-    groove.position.set(0, topY - .016, buttonZ)
-    g.add(groove)
+    const buttons = new THREE.Mesh(mouseLoft(stations, 64, true), shellMat)
+    buttons.castShadow = buttons.receiveShadow = true
+    g.add(buttons)
   })
 
   rig('wheel', [0, .6, .2], g => {
@@ -914,28 +910,30 @@ function buildMouse(variant: string, order: string[]): DeviceModel {
     for (let i = 0; i < 14; i++) {
       const angle = i / 14 * Math.PI * 2
       const ridge = new THREE.Mesh(new THREE.BoxGeometry(.058, .007, .009), std('#31352e', { roughness: .92 }))
-      ridge.position.set(0, Math.sin(angle) * .055, Math.cos(angle) * .055)
+      const radius = ballType ? .063 : .056
+      ridge.position.set(0, Math.sin(angle) * radius, Math.cos(angle) * radius)
       ridge.rotation.x = -angle
       wheel.add(ridge)
     }
     const hub = new THREE.Mesh(new THREE.CylinderGeometry(.018, .018, .06, 16), brass)
     hub.rotation.z = Math.PI / 2
     wheel.add(hub)
-    wheel.position.set(0, ballType ? .252 : laserType ? .22 : .228, ballType ? .31 : .32)
+    const wheelY = ballType ? .225 : laserType ? .202 : .2
+    wheel.position.set(0, wheelY, ballType ? .31 : .32)
     g.add(wheel)
     wheelMesh = wheel
 
     const holder = rounded(.07, .07, .08, .018, trimMat)
-    holder.position.set(0, (ballType ? .252 : laserType ? .22 : .228) - .05, ballType ? .31 : .32)
+    holder.position.set(0, wheelY - .05, ballType ? .31 : .32)
     g.add(holder)
     const encoder = new THREE.Mesh(new THREE.CylinderGeometry(.028, .028, .05, 16), std('#6d746b', { metalness: .5, roughness: .4 }))
     encoder.rotation.z = Math.PI / 2
-    encoder.position.set(0, (ballType ? .252 : laserType ? .22 : .228) - .06, (ballType ? .31 : .32) - .07)
+    encoder.position.set(0, wheelY - .06, (ballType ? .31 : .32) - .07)
     g.add(encoder)
   })
 
   rig('board', [0, .4, -.04], g => {
-    const board = new THREE.Mesh(new THREE.BoxGeometry(.44, .018, .8), green)
+    const board = new THREE.Mesh(new THREE.BoxGeometry(.36, .018, .64), green)
     board.position.set(0, .13, .02)
     board.castShadow = board.receiveShadow = true
     g.add(board)
