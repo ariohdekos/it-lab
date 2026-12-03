@@ -543,6 +543,8 @@ try {
   await runPeri('webcam', 'fullhd')
   await runPeri('mic', 'condenser')
   await auditVariant('mic', 'dynamic')
+  await auditVariant('mic', 'lavalier')
+  await auditVariant('mic', 'headset')
   check('no runtime errors in the peripherals lab', errors.length === 0)
 
   console.log('peripherals 2D fallback 390x844')

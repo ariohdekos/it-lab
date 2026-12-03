@@ -136,6 +136,15 @@
 .per-metric b { font-size: calc(8.5px * var(--ui-text, 1)); font-weight: 600; line-height: 1.25; color: #3f453c; }
 .per-metric i { display: block; height: 3px; margin-top: 2px; border-radius: 3px; background: #ddd8c8; overflow: hidden; }
 .per-metric i em { display: block; height: 100%; border-radius: 3px; background: linear-gradient(90deg, #b04a22, #dda163); }
+.per-distinguish {
+  display: flex; gap: 7px; align-items: flex-start; padding: 7px 0 0; border-top: 1px solid var(--per-line);
+  color: #4b5249;
+}
+.per-distinguish span {
+  flex: 0 0 auto; font-size: calc(7.5px * var(--ui-text, 1)); letter-spacing: 1px;
+  text-transform: uppercase; color: #7a4a2c; border: 1px solid #d8b39b; border-radius: 3px;
+  padding: 2px 5px; margin-top: 1px; height: fit-content;
+}
 .per-tip { display: flex; gap: 6px; align-items: flex-start; padding-top: 8px; border-top: 1px solid var(--per-line); color: #4b5249; }
 .per-tip svg { color: #8a5a14; flex: 0 0 auto; margin-top: 2px; }
 .per-tip b { font-weight: 600; color: #665530; }

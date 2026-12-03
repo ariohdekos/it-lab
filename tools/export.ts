@@ -45,7 +45,7 @@ const toStandard = (source: THREE.Material): THREE.Material => {
 const solidBoxes = (meshes: THREE.Mesh[], inverse: THREE.Matrix4) => {
   const boxes: number[][] = []
   meshes.forEach(mesh => {
-    if (mesh.userData.ignoreBounds) return
+    if (mesh.userData.ignoreBounds || mesh.userData.decor) return
     const geometry = mesh.geometry
     if (!geometry.boundingBox) geometry.computeBoundingBox()
     if (!geometry.boundingBox) return
@@ -96,11 +96,24 @@ const mergeMeshList = (meshes: THREE.Mesh[], parent: THREE.Object3D, atlas: Atla
   })
 }
 
+// Helper meshes (sound meters, test cursors, activity LEDs) hang under groups
+// that the builder hides with visible = false. Their children still report
+// visible = true, so walk the whole chain before baking anything in.
+const shown = (object: THREE.Object3D, top: THREE.Object3D) => {
+  let node: THREE.Object3D | null = object
+  while (node) {
+    if (!node.visible) return false
+    if (node === top) return true
+    node = node.parent
+  }
+  return false
+}
+
 const consolidate = (group: THREE.Object3D, atlas: AtlasResult) => {
   const meshes: THREE.Mesh[] = []
   group.traverse(object => {
     const mesh = object as THREE.Mesh
-    if (mesh.isMesh && object.visible && !object.userData.ignoreBounds) meshes.push(mesh)
+    if (mesh.isMesh && shown(mesh, group) && !object.userData.ignoreBounds) meshes.push(mesh)
   })
   mergeMeshList(meshes, group, atlas)
 }
@@ -110,8 +123,15 @@ const prepare = (root: THREE.Object3D) => {
   root.traverse(object => {
     const mesh = object as THREE.Mesh
     if (!mesh.isMesh) return
+    if (!shown(mesh, root)) return
     if (object.userData.ignoreBounds) {
       object.visible = false
+      return
+    }
+    // Decorative scene labels stay visible but must not join collision bounds.
+    if (object.userData.decor) {
+      const deco = (mesh.material as THREE.MeshStandardMaterial)
+      if (deco) deco.polygonOffset = true
       return
     }
     mesh.castShadow = true
@@ -147,7 +167,7 @@ const exportGlb = async (device: DeviceId, variant: string) => {
   const materials: THREE.MeshStandardMaterial[] = []
   root.traverse(object => {
     const mesh = object as THREE.Mesh
-    if (!mesh.isMesh || !object.visible || object.userData.ignoreBounds) return
+    if (!mesh.isMesh || !shown(mesh, root) || object.userData.ignoreBounds) return
     const list = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
     list.forEach(material => materials.push(material as THREE.MeshStandardMaterial))
   })
@@ -159,7 +179,7 @@ const exportGlb = async (device: DeviceId, variant: string) => {
   const loose: THREE.Mesh[] = []
   root.traverse(object => {
     const mesh = object as THREE.Mesh
-    if (!mesh.isMesh || !object.visible || object.userData.ignoreBounds) return
+    if (!mesh.isMesh || !shown(mesh, root) || object.userData.ignoreBounds) return
     let node = mesh.parent
     while (node && node !== root) {
       if (rigGroups.has(node)) return

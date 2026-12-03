@@ -439,6 +439,161 @@ function shellPicks(root: THREE.Group, rigs: Map<string, PartRig>, picks: THREE.
 
 const testing = (phase: PeriPhase) => phase === 'test' || phase === 'done'
 
+/* Shrink a label until it fits the texture width. Ukrainian titles are long,
+ * so a fixed font size used to clip text at the canvas edge on several
+ * devices. The helper also adds an ellipsis when even the minimum size is
+ * still too wide. */
+const fitFont = (
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  maxWidth: number,
+  start: number,
+  min: number,
+  weight: number,
+  family: string
+) => {
+  let size = start
+  while (size > min) {
+    ctx.font = `${weight} ${size}px ${family}`
+    if (ctx.measureText(text).width <= maxWidth) break
+    size -= 1
+  }
+  ctx.font = `${weight} ${size}px ${family}`
+  let fitted = text
+  if (ctx.measureText(fitted).width > maxWidth) {
+    while (fitted.length > 4 && ctx.measureText(`${fitted}…`).width > maxWidth) {
+      fitted = fitted.slice(0, -1)
+    }
+    fitted = `${fitted}…`
+  }
+  return { size, text: fitted }
+}
+
+/* Museum-style nameplate used on the scene for every device family. It sits
+ * flat on the table in front of the device and is excluded from collision
+ * bounds, so it never blocks a pick or a teardown part. */
+const plaqueTexture = (title: string, sub: string, accent: string) =>
+  canvasTexture(512, 160, (ctx, w, h) => {
+    ctx.fillStyle = '#1f2522'
+    ctx.fillRect(0, 0, w, h)
+    ctx.fillStyle = accent
+    ctx.fillRect(0, 0, 10, h)
+    ctx.textAlign = 'left'
+    ctx.fillStyle = '#e9e3d3'
+    const head = fitFont(ctx, title, w - 58, 40, 22, 700, '"Arial", sans-serif')
+    ctx.fillText(head.text, 28, 66)
+    ctx.fillStyle = '#aab1a5'
+    const note = fitFont(ctx, sub, w - 58, 21, 12, 600, '"Courier New", monospace')
+    ctx.fillText(note.text, 28, 106)
+    ctx.fillStyle = accent
+    ctx.fillRect(28, 124, 62, 5)
+    ctx.strokeStyle = 'rgba(226,219,200,.22)'
+    ctx.lineWidth = 2
+    ctx.strokeRect(7, 7, w - 14, h - 14)
+  })
+
+/* Wide laundry-style strip for flash drives and other shallow devices. */
+const stripTexture = (accent: string, title: string, sub: string) =>
+  canvasTexture(512, 128, (ctx, w, h) => {
+    ctx.fillStyle = '#20261f'
+    ctx.fillRect(0, 0, w, h)
+    ctx.fillStyle = accent
+    ctx.fillRect(0, 0, 14, h)
+    ctx.textAlign = 'left'
+    ctx.fillStyle = '#f2eddf'
+    const head = fitFont(ctx, title, w - 190, 36, 20, 700, '"Arial", sans-serif')
+    ctx.fillText(head.text, 30, 56)
+    ctx.fillStyle = '#b8c0b2'
+    const note = fitFont(ctx, sub, w - 190, 18, 11, 600, '"Courier New", monospace')
+    ctx.fillText(note.text, 30, 92)
+    ctx.strokeStyle = 'rgba(232,226,208,.3)'
+    ctx.lineWidth = 2
+    ctx.strokeRect(6, 6, w - 12, h - 12)
+    const barRandom = rng(173)
+    let x = 372
+    while (x < w - 24) {
+      const bar = 1 + Math.floor(barRandom() * 4)
+      if (barRandom() > .34) {
+        ctx.fillStyle = '#e9e4d8'
+        ctx.fillRect(x, 48, bar, 38)
+      }
+      x += bar + 2
+    }
+  })
+
+/* Transparent silkscreen print used on PCBs to mark sockets and modules. */
+const silkTexture = (title: string, sub: string, color = '#e6ecd8') =>
+  canvasTexture(512, 96, (ctx, w, h) => {
+    ctx.clearRect(0, 0, w, h)
+    ctx.textAlign = 'left'
+    ctx.fillStyle = color
+    const head = fitFont(ctx, title, w - 24, 34, 18, 700, '"Courier New", monospace')
+    ctx.fillText(head.text, 12, 40)
+    ctx.globalAlpha = .85
+    const note = fitFont(ctx, sub, w - 24, 18, 11, 600, '"Courier New", monospace')
+    ctx.fillText(note.text, 12, 72)
+    ctx.globalAlpha = 1
+  })
+
+const addPlaque = (root: THREE.Group, title: string, sub: string, accent: string, width = 1.05, z = .9, x = 0, tilt = 0) => {
+  const height = width * .31
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(width, height), new THREE.MeshStandardMaterial({
+    map: plaqueTexture(title, sub, accent), roughness: .9, metalness: 0, depthWrite: true,
+    polygonOffset: true, polygonOffsetFactor: -2
+  }))
+  // Flat on the desk by default. A positive tilt leans the card towards the
+  // front so low, close cameras (the mouse) can still read it.
+  mesh.rotation.x = -Math.PI / 2 + tilt
+  mesh.position.set(x, .041 + Math.sin(tilt) * height / 2, z)
+  mesh.renderOrder = 4
+  mesh.userData.decor = true
+  root.add(mesh)
+  return mesh
+}
+
+/* Drawn millimetre scale for the tiny microSD card. 1 scene unit maps to
+ * 15 mm on the card, so the ruler uses the same scale as the model. */
+const addScaleRuler = (root: THREE.Group, width: number, label: string, z: number) => {
+  const texture = canvasTexture(512, 96, (ctx, w, h) => {
+    ctx.fillStyle = '#221f1a'
+    ctx.fillRect(0, 0, w, h)
+    ctx.strokeStyle = '#d8cdb4'
+    ctx.fillStyle = '#d8cdb4'
+    ctx.lineWidth = 3
+    ctx.beginPath()
+    ctx.moveTo(18, 54)
+    ctx.lineTo(w - 18, 54)
+    ctx.stroke()
+    for (let i = 0; i <= 15; i++) {
+      const x = 18 + i / 15 * (w - 36)
+      const tall = i % 5 === 0
+      ctx.beginPath()
+      ctx.moveTo(x, 54)
+      ctx.lineTo(x, tall ? 28 : 40)
+      ctx.stroke()
+      if (tall) {
+        ctx.font = '600 19px "Courier New", monospace'
+        ctx.textAlign = 'center'
+        ctx.fillText(String(i), x, 22)
+      }
+    }
+    ctx.font = '600 20px "Arial", sans-serif'
+    ctx.textAlign = 'right'
+    ctx.fillStyle = '#aab1a5'
+    ctx.fillText(label, w - 18, 84)
+  })
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(width, width * .1875), new THREE.MeshStandardMaterial({
+    map: texture, roughness: .9, metalness: 0, depthWrite: true,
+    polygonOffset: true, polygonOffsetFactor: -2
+  }))
+  mesh.rotation.x = -Math.PI / 2
+  mesh.position.set(0, .041, z)
+  mesh.renderOrder = 4
+  mesh.userData.decor = true
+  root.add(mesh)
+  return mesh
+}
+
 /* ---------- keyboard keycaps ---------- */
 
 interface KeySpec {
@@ -548,280 +703,325 @@ function buildKeyboardKeys(
 
 /* ---------- mouse ---------- */
 
+/* Ergonomic mouse shell. The stations are cross-sections along Z; each one
+ * stores half-width, height and vertical centre. Dimensions follow real
+ * office mice (≈ 110 × 62 × 34 mm), so the silhouette stays flat instead of
+ * the old inflated hemisphere. 1 scene unit ≈ 100 mm. */
+const mouseLoft = (stations: Array<{ z: number; w: number; h: number; y: number }>, segments = 28) => {
+  const positions: number[] = []
+  const indices: number[] = []
+  for (const station of stations) {
+    for (let i = 0; i < segments; i++) {
+      const angle = i / segments * Math.PI * 2
+      const ca = Math.cos(angle)
+      const sa = Math.sin(angle)
+      const x = Math.sign(ca) * Math.pow(Math.abs(ca), 2 / 2.8) * station.w / 2
+      const y = station.y + Math.sign(sa) * Math.pow(Math.abs(sa), 2 / 2.8) * station.h / 2
+      positions.push(x, y, station.z)
+    }
+  }
+  for (let s = 0; s < stations.length - 1; s++) {
+    const a = s * segments
+    const b = (s + 1) * segments
+    for (let i = 0; i < segments; i++) {
+      const j = (i + 1) % segments
+      // Wind outward; the first version faced inward and the exported single-
+      // sided material culled the whole mouse shell.
+      indices.push(a + i, b + j, b + i, a + i, a + j, b + j)
+    }
+  }
+  const first = stations[0]
+  const last = stations[stations.length - 1]
+  const startCenter = positions.length / 3
+  positions.push(0, first.y, first.z)
+  const endCenter = positions.length / 3
+  positions.push(0, last.y, last.z)
+  for (let i = 0; i < segments; i++) {
+    const j = (i + 1) % segments
+    indices.push(startCenter, j, i)
+    const offset = (stations.length - 1) * segments
+    indices.push(endCenter, offset + i, offset + j)
+  }
+  const geometry = new THREE.BufferGeometry()
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+  geometry.setIndex(indices)
+  geometry.computeVertexNormals()
+  return geometry
+}
+
 function buildMouse(variant: string, order: string[]): DeviceModel {
   const root = new THREE.Group()
   const rigs = new Map<string, PartRig>()
   const picks: THREE.Object3D[] = []
   const rig = shellPicks(root, rigs, picks)
 
-  const shellMat = physical('#3a3833', .42, .12, .6)
-  const shellTop = physical('#45433d', .38, .1, .7)
-  const buttonMat = physical('#4b4842', .4, .1, .65)
-  const trimMat = std('#1f221f', { roughness: .55, metalness: .18 })
+  const ballType = variant === 'ball'
+  const laserType = variant === 'laser'
+  const shellColor = ballType ? '#c9c0aa' : laserType ? '#303536' : '#4d544f'
+  const buttonColor = ballType ? '#cfc6b0' : laserType ? '#383d3f' : '#565d58'
+  const trimColor = ballType ? '#6e685b' : '#1d211f'
+  const accent = ballType ? '#a87834' : laserType ? '#7b5fbf' : '#c4472f'
+  const shellMat = physical(shellColor, .48, .08, .35)
+  const buttonMat = physical(buttonColor, .46, .07, .4)
+  const trimMat = std(trimColor, { roughness: .58, metalness: .15 })
   const rubber = std('#232722', { roughness: .92, map: grainTexture('#232722', .2, .05, [2, 2]) })
-  const gripMat = std('#3b3f39', { roughness: .9, map: grainTexture('#3b3f39', .16, .08, [2, 4]) })
   const green = std('#2f6b52', { roughness: .5, metalness: .08, map: pcbTexture() })
   const brass = std('#b9975b', { metalness: .8, roughness: .28 })
   const chrome = std('#b9c0bc', { metalness: .92, roughness: .18 })
-  const glass = new THREE.MeshPhysicalMaterial({
-    color: '#d7e6df', transparent: true, opacity: .5, roughness: .04, metalness: .15,
-    clearcoat: 1, clearcoatRoughness: .05, envMapIntensity: 1.4
-  })
+  const ledMat = std(accent, { emissive: accent, emissiveIntensity: .8, roughness: .35 })
 
+  // Ball mice had a tall arched back; optical ones a low office shell; the
+  // laser model is a flat ambidextrous wedge. Same device, three silhouettes.
+  const stations = ballType
+    ? [
+        { z: -.56, w: .38, h: .1, y: .1 },
+        { z: -.48, w: .52, h: .18, y: .12 },
+        { z: -.34, w: .6, h: .27, y: .145 },
+        { z: -.12, w: .62, h: .3, y: .16 },
+        { z: .12, w: .6, h: .27, y: .155 },
+        { z: .34, w: .54, h: .21, y: .14 },
+        { z: .5, w: .44, h: .14, y: .115 },
+        { z: .58, w: .32, h: .09, y: .09 }
+      ]
+    : laserType
+      ? [
+          { z: -.54, w: .4, h: .11, y: .095 },
+          { z: -.44, w: .52, h: .21, y: .12 },
+          { z: -.2, w: .57, h: .27, y: .135 },
+          { z: .08, w: .56, h: .27, y: .135 },
+          { z: .32, w: .49, h: .22, y: .12 },
+          { z: .5, w: .37, h: .15, y: .1 },
+          { z: .57, w: .29, h: .1, y: .08 }
+        ]
+      : [
+          { z: -.56, w: .36, h: .1, y: .09 },
+          { z: -.46, w: .5, h: .16, y: .11 },
+          { z: -.24, w: .58, h: .23, y: .135 },
+          { z: .02, w: .6, h: .25, y: .145 },
+          { z: .26, w: .56, h: .21, y: .13 },
+          { z: .46, w: .46, h: .15, y: .11 },
+          { z: .55, w: .34, h: .09, y: .08 }
+        ]
   let ballMesh: THREE.Mesh | null = null
   let wheelMesh: THREE.Group | null = null
   let sensorGlow: THREE.Mesh | null = null
 
   rig('shell', [0, 1.5, -.08], g => {
-    const base = rounded(.76, .05, 1.18, .09, trimMat)
-    base.position.y = .055
+    // Slim underbody tucked below the lofted shell (no visible tray edge).
+    const base = rounded(.5, .04, .92, .03, trimMat)
+    base.position.y = .05
     base.receiveShadow = true
     g.add(base)
-
-    for (const [x, z] of [[-.3, -.42], [.3, -.42], [-.3, .42], [.3, .42]] as const) {
-      const pad = new THREE.Mesh(new THREE.CylinderGeometry(.045, .045, .02, 14), rubber)
-      pad.position.set(x, .02, z)
+    for (const [x, z] of [[-.22, -.38], [.22, -.38], [-.22, .38], [.22, .38]] as const) {
+      const pad = new THREE.Mesh(new THREE.CylinderGeometry(.036, .036, .018, 14), rubber)
+      pad.position.set(x, .032, z)
       g.add(pad)
     }
 
-    const body = rounded(.8, .33, 1.24, .19, shellMat)
-    body.position.set(0, .235, .01)
-    body.castShadow = body.receiveShadow = true
-    g.add(body)
+    const shell = new THREE.Mesh(mouseLoft(stations), shellMat)
+    shell.castShadow = shell.receiveShadow = true
+    g.add(shell)
 
-    const nose = rounded(.72, .2, .24, .09, shellMat)
-    nose.position.set(0, .24, .55)
-    nose.castShadow = true
-    g.add(nose)
-
-    const hump = new THREE.Mesh(new THREE.SphereGeometry(.34, 40, 24, 0, Math.PI * 2, 0, Math.PI / 2), shellTop)
-    hump.scale.set(1, .56, 1.06)
-    hump.position.set(0, .335, -.11)
-    hump.castShadow = true
-    g.add(hump)
-
-    // A dark parting line separates the upper shell from the base.
-    const seam = rounded(.806, .012, 1.246, .19, trimMat)
-    seam.position.set(0, .142, .01)
+    const seam = new THREE.Mesh(new THREE.BoxGeometry(.6, .008, 1.04), trimMat)
+    seam.position.set(0, .112, 0)
     g.add(seam)
 
-    for (const side of [-1, 1]) {
-      const grip = rounded(.05, .17, .5, .022, gripMat)
-      grip.position.set(side * .4, .24, -.05)
-      grip.castShadow = true
-      g.add(grip)
-      for (let i = 0; i < 4; i++) {
-        const groove = new THREE.Mesh(new THREE.BoxGeometry(.006, .012, .33), trimMat)
-        groove.position.set(side * .425, .2 + i * .026, -.05)
-        g.add(groove)
+
+    if (!laserType) {
+      // Side buttons are typical for office optical and ball mice.
+      for (const [z, height] of [[-.2, .06], [.02, .055]] as const) {
+        const sideButton = rounded(.022, height, .15, .009, buttonMat)
+        sideButton.position.set(-.285, .2, z)
+        g.add(sideButton)
       }
     }
 
-    for (const [z, height] of [[-.2, .075], [.02, .07]] as const) {
-      const sideButton = rounded(.024, height, .19, .01, buttonMat)
-      sideButton.position.set(-.414, .325, z)
-      g.add(sideButton)
-      const sideSeam = new THREE.Mesh(new THREE.BoxGeometry(.006, height * .7, .16), trimMat)
-      sideSeam.position.set(-.428, .325, z)
-      g.add(sideSeam)
-    }
-
-    const dpi = rounded(.13, .03, .075, .012, buttonMat)
-    dpi.position.set(0, .408, -.07)
+    const dpi = rounded(.11, .024, .06, .01, buttonMat)
+    dpi.position.set(0, ballType ? .302 : laserType ? .268 : .256, -.25)
     g.add(dpi)
-    const dpiMark = new THREE.Mesh(new THREE.CylinderGeometry(.012, .012, .006, 12), trimMat)
-    dpiMark.position.set(0, .425, -.07)
+    const dpiMark = new THREE.Mesh(new THREE.CylinderGeometry(.009, .009, .005, 12), accent === '#c4472f' ? ledMat : trimMat)
+    dpiMark.position.set(0, ballType ? .318 : laserType ? .284 : .271, -.25)
     g.add(dpiMark)
 
-    const logoRing = new THREE.Mesh(new THREE.TorusGeometry(.028, .005, 8, 24), chrome)
-    logoRing.rotation.x = -Math.PI / 2
-    logoRing.position.set(0, .415, -.44)
-    g.add(logoRing)
+    // Brand plate on the palm rest; each variant gets its own colour and
+    // wording so the three mice stay distinguishable at a glance.
+    const badge = new THREE.Mesh(new THREE.PlaneGeometry(.36, .1), new THREE.MeshStandardMaterial({
+      map: stripTexture(accent, ballType ? 'BALL' : laserType ? 'LASER' : 'LED', ballType ? 'механічна' : laserType ? 'бездротова' : 'оптична'),
+      roughness: .8, polygonOffset: true, polygonOffsetFactor: -2
+    }))
+    badge.rotation.x = -Math.PI / 2
+    badge.position.set(0, ballType ? .316 : laserType ? .277 : .266, -.12)
+    g.add(badge)
 
-    const noseTrim = rounded(.66, .022, .05, .01, trimMat)
-    noseTrim.position.set(0, .135, .665)
-    g.add(noseTrim)
-    for (let i = 0; i < 5; i++) {
-      const vent = new THREE.Mesh(new THREE.BoxGeometry(.08, .012, .012), trimMat)
-      vent.position.set(-.28 + i * .14, .11, .668)
-      g.add(vent)
+    if (!ballType) {
+      // Red/violet sensor window on the nose: a strong, readable cue between
+      // the LED and laser versions. The actual lens is underneath.
+      const window = new THREE.Mesh(new THREE.BoxGeometry(.12, .035, .025), ledMat)
+      window.position.set(0, laserType ? .116 : .118, .575)
+      g.add(window)
+      const windowRim = new THREE.Mesh(new THREE.BoxGeometry(.15, .05, .018), trimMat)
+      windowRim.position.set(0, laserType ? .116 : .118, .586)
+      g.add(windowRim)
+      sensorGlow = window
+    }
+
+    // Cable for the two wired types; the laser model gets a USB receiver.
+    if (!laserType) {
+      const cordCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0, .1, .58),
+        new THREE.Vector3(0, .075, .78),
+        new THREE.Vector3(-.08, .045, .98),
+        new THREE.Vector3(-.35, .035, 1.08)
+      ])
+      const cord = new THREE.Mesh(new THREE.TubeGeometry(cordCurve, 22, .015, 7), std('#252925', { roughness: .82 }))
+      cord.castShadow = true
+      g.add(cord)
+      const strain = new THREE.Mesh(new THREE.CylinderGeometry(.035, .045, .08, 14), trimMat)
+      strain.rotation.x = Math.PI / 2
+      strain.position.set(0, .1, .61)
+      g.add(strain)
     }
   })
 
   rig('buttons', [0, .95, .14], g => {
+    const topY = ballType ? .245 : laserType ? .232 : .222
+    const buttonZ = ballType ? .38 : laserType ? .35 : .35
     for (const side of [-1, 1]) {
-      const button = rounded(.355, .066, .5, .05, buttonMat)
-      button.position.set(side * .19, .405, .262)
-      button.rotation.x = -.08
-      button.castShadow = button.receiveShadow = true
+      const button = rounded(.24, .034, .34, .028, buttonMat)
+      button.position.set(side * .135, topY, buttonZ)
+      button.rotation.x = -.07
+      button.castShadow = true
       g.add(button)
-      const front = rounded(.32, .03, .07, .015, shellMat)
-      front.position.set(side * .19, .385, .505)
+      const front = rounded(.22, .022, .06, .012, shellMat)
+      front.position.set(side * .135, topY - .012, buttonZ + .18)
       front.rotation.x = -.2
       g.add(front)
     }
-    const split = new THREE.Mesh(new THREE.BoxGeometry(.02, .054, .49), trimMat)
-    split.position.set(0, .412, .262)
+    const split = new THREE.Mesh(new THREE.BoxGeometry(.012, .03, .32), trimMat)
+    split.position.set(0, topY + .006, buttonZ)
     g.add(split)
-    const groove = new THREE.Mesh(new THREE.BoxGeometry(.75, .008, .5), trimMat)
-    groove.position.set(0, .389, .262)
+    const groove = new THREE.Mesh(new THREE.BoxGeometry(.5, .006, .34), trimMat)
+    groove.position.set(0, topY - .016, buttonZ)
     g.add(groove)
-    for (const side of [-1, 1]) {
-      const stem = new THREE.Mesh(new THREE.BoxGeometry(.06, .03, .06), std('#c4543f', { roughness: .55 }))
-      stem.position.set(side * .19, .365, .2)
-      g.add(stem)
-    }
   })
 
   rig('wheel', [0, .6, .2], g => {
     const wheel = new THREE.Group()
-    const tire = new THREE.Mesh(new THREE.CylinderGeometry(.07, .07, .075, 32), rubber)
+    const tire = new THREE.Mesh(new THREE.CylinderGeometry(ballType ? .062 : .055, ballType ? .062 : .055, .055, 28), rubber)
     tire.rotation.z = Math.PI / 2
     tire.castShadow = true
     wheel.add(tire)
-    for (let i = 0; i < 18; i++) {
-      const angle = i / 18 * Math.PI * 2
-      const ridge = new THREE.Mesh(new THREE.BoxGeometry(.078, .009, .011), std('#31352e', { roughness: .92 }))
-      ridge.position.set(0, Math.sin(angle) * .069, Math.cos(angle) * .069)
+    for (let i = 0; i < 14; i++) {
+      const angle = i / 14 * Math.PI * 2
+      const ridge = new THREE.Mesh(new THREE.BoxGeometry(.058, .007, .009), std('#31352e', { roughness: .92 }))
+      ridge.position.set(0, Math.sin(angle) * .055, Math.cos(angle) * .055)
       ridge.rotation.x = -angle
       wheel.add(ridge)
     }
-    const hub = new THREE.Mesh(new THREE.CylinderGeometry(.021, .021, .08, 18), brass)
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(.018, .018, .06, 16), brass)
     hub.rotation.z = Math.PI / 2
     wheel.add(hub)
-    for (const side of [-1, 1]) {
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(.055, .006, 8, 24), chrome)
-      ring.position.x = side * .04
-      ring.rotation.y = Math.PI / 2
-      wheel.add(ring)
-    }
-    wheel.position.set(0, .433, .19)
+    wheel.position.set(0, ballType ? .252 : laserType ? .22 : .228, ballType ? .31 : .32)
     g.add(wheel)
     wheelMesh = wheel
 
-    const holder = rounded(.095, .13, .09, .022, trimMat)
-    holder.position.set(0, .34, .19)
+    const holder = rounded(.07, .07, .08, .018, trimMat)
+    holder.position.set(0, (ballType ? .252 : laserType ? .22 : .228) - .05, ballType ? .31 : .32)
     g.add(holder)
-    const encoder = new THREE.Mesh(new THREE.CylinderGeometry(.038, .038, .07, 18), std('#6d746b', { metalness: .5, roughness: .4 }))
+    const encoder = new THREE.Mesh(new THREE.CylinderGeometry(.028, .028, .05, 16), std('#6d746b', { metalness: .5, roughness: .4 }))
     encoder.rotation.z = Math.PI / 2
-    encoder.position.set(0, .33, .12)
+    encoder.position.set(0, (ballType ? .252 : laserType ? .22 : .228) - .06, (ballType ? .31 : .32) - .07)
     g.add(encoder)
   })
 
   rig('board', [0, .4, -.04], g => {
-    const board = new THREE.Mesh(new THREE.BoxGeometry(.52, .022, .92), green)
-    board.position.set(0, .12, .02)
+    const board = new THREE.Mesh(new THREE.BoxGeometry(.44, .018, .8), green)
+    board.position.set(0, .13, .02)
     board.castShadow = board.receiveShadow = true
     g.add(board)
-    const chip = new THREE.Mesh(new THREE.BoxGeometry(.14, .028, .14), std('#23271f', { roughness: .55 }))
-    chip.position.set(.1, .145, -.1)
-    chip.castShadow = true
+    const chip = new THREE.Mesh(new THREE.BoxGeometry(.12, .022, .12), std('#23271f', { roughness: .55 }))
+    chip.position.set(.08, .15, -.08)
     g.add(chip)
-    const chipTop = new THREE.Mesh(new THREE.PlaneGeometry(.12, .11), new THREE.MeshStandardMaterial({ map: chipTexture('LX-24', 'SENSOR MCU'), roughness: .7 }))
+    const chipTop = new THREE.Mesh(new THREE.PlaneGeometry(.1, .095), new THREE.MeshStandardMaterial({ map: chipTexture('LX-24', 'SENSOR MCU'), roughness: .7 }))
     chipTop.rotation.x = -Math.PI / 2
-    chipTop.position.set(.1, .16, -.1)
+    chipTop.position.set(.08, .163, -.08)
     g.add(chipTop)
     for (const side of [-1, 1]) {
-      const encoder = new THREE.Mesh(new THREE.CylinderGeometry(.045, .045, .028, 20), std('#6d746b', { metalness: .45, roughness: .45 }))
-      encoder.position.set(side * .16, .14, .16)
+      const encoder = new THREE.Mesh(new THREE.CylinderGeometry(.036, .036, .024, 18), std('#6d746b', { metalness: .45, roughness: .45 }))
+      encoder.position.set(side * .13, .145, .13)
       encoder.rotation.z = Math.PI / 2
       g.add(encoder)
-      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(.012, .012, .05, 10), chrome)
-      shaft.position.set(side * .16, .14, .16)
-      shaft.rotation.z = Math.PI / 2
-      g.add(shaft)
     }
-    for (const [x, z] of [[-.17, -.28], [-.17, -.19], [-.06, -.33]] as const) {
-      const cap = new THREE.Mesh(new THREE.CylinderGeometry(.017, .017, .04, 10), std('#b9b2a0', { metalness: .5, roughness: .4 }))
-      cap.position.set(x, .148, z)
-      g.add(cap)
-    }
-    const crystal = new THREE.Mesh(new THREE.BoxGeometry(.05, .02, .025), chrome)
-    crystal.position.set(.2, .142, .06)
+    const crystal = new THREE.Mesh(new THREE.BoxGeometry(.04, .016, .02), chrome)
+    crystal.position.set(.17, .147, .05)
     g.add(crystal)
-    const plug = rounded(.2, .08, .12, .02, std('#8d938c', { metalness: .65, roughness: .35 }))
-    plug.position.set(0, .13, -.44)
-    g.add(plug)
-    const tongue = new THREE.Mesh(new THREE.BoxGeometry(.13, .02, .06), std('#d8b36a', { metalness: .8, roughness: .3 }))
-    tongue.position.set(0, .13, -.5)
-    g.add(tongue)
+    if (laserType) {
+      const receiver = rounded(.13, .045, .26, .02, std('#33383a', { roughness: .6, metalness: .2 }))
+      receiver.position.set(.42, .07, .08)
+      g.add(receiver)
+      const plug = new THREE.Mesh(new THREE.BoxGeometry(.11, .035, .11), chrome)
+      plug.position.set(.42, .07, .22)
+      g.add(plug)
+      const tongue = new THREE.Mesh(new THREE.BoxGeometry(.06, .012, .04), std('#d8b36a', { metalness: .8, roughness: .3 }))
+      tongue.position.set(.42, .07, .28)
+      g.add(tongue)
+    }
   })
 
-  if (variant === 'ball') {
+  if (ballType) {
     rig('ball', [0, .08, .55], g => {
-      const ball = new THREE.Mesh(new THREE.SphereGeometry(.15, 36, 26), std('#8f958c', {
+      // The working ball and the two rollers are exposed during teardown.
+      const ball = new THREE.Mesh(new THREE.SphereGeometry(.14, 32, 24), std('#8f958c', {
         roughness: .58, metalness: .12, map: grainTexture('#8f958c', .1, .08, [2, 2])
       }))
-      ball.position.set(0, .1, .06)
+      ball.position.set(0, .135, .06)
       ball.castShadow = true
       g.add(ball)
       ballMesh = ball
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(.135, .018, 10, 32), trimMat)
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(.135, .015, 10, 30), trimMat)
       ring.rotation.x = Math.PI / 2
-      ring.position.set(0, .085, .06)
+      ring.position.set(0, .12, .06)
       g.add(ring)
     })
     rig('rollers', [-.7, .06, .2], g => {
       const rollerMat = std('#b3a993', { roughness: .62, metalness: .18 })
-      const rollerX = new THREE.Mesh(new THREE.CylinderGeometry(.032, .032, .3, 18), rollerMat)
+      const rollerX = new THREE.Mesh(new THREE.CylinderGeometry(.028, .028, .26, 16), rollerMat)
       rollerX.rotation.z = Math.PI / 2
-      rollerX.position.set(0, .11, .2)
+      rollerX.position.set(0, .105, .2)
       g.add(rollerX)
-      const rollerZ = new THREE.Mesh(new THREE.CylinderGeometry(.032, .032, .3, 18), rollerMat)
+      const rollerZ = new THREE.Mesh(new THREE.CylinderGeometry(.028, .028, .26, 16), rollerMat)
       rollerZ.rotation.x = Math.PI / 2
-      rollerZ.position.set(.18, .11, -.06)
+      rollerZ.position.set(.15, .105, -.06)
       g.add(rollerZ)
-      for (const [x, z, rot] of [[-.18, .2, 0], [.18, .2, 0], [.18, -.2, Math.PI / 2]] as const) {
-        const disc = new THREE.Mesh(new THREE.CylinderGeometry(.055, .055, .012, 24), std('#4a4f48', { metalness: .35, roughness: .5 }))
-        disc.position.set(x, .11, z)
+      for (const [x, z, rot] of [[-.15, .2, 0], [.15, .2, 0], [.15, -.2, Math.PI / 2]] as const) {
+        const disc = new THREE.Mesh(new THREE.CylinderGeometry(.048, .048, .01, 22), std('#4a4f48', { metalness: .35, roughness: .5 }))
+        disc.position.set(x, .105, z)
         disc.rotation.z = rot
         g.add(disc)
-        for (let i = 0; i < 12; i++) {
-          const slot = new THREE.Mesh(new THREE.BoxGeometry(.006, .014, .012), trimMat)
-          const angle = i / 12 * Math.PI * 2
-          slot.position.set(x + (rot === 0 ? 0 : Math.cos(angle) * .045), .11 + (rot === 0 ? Math.sin(angle) * .045 : 0), z + (rot === 0 ? 0 : Math.sin(angle) * .045))
-          slot.rotation.z = rot
-          g.add(slot)
-        }
       }
-      const spring = new THREE.Mesh(new THREE.TorusGeometry(.07, .006, 6, 20), chrome)
-      spring.rotation.x = Math.PI / 2
-      spring.position.set(-.05, .11, .34)
-      g.add(spring)
     })
   } else {
-    const laser = variant === 'laser'
     rig('sensor', [0, .06, .55], g => {
-      const housing = new THREE.Mesh(new THREE.CylinderGeometry(.078, .088, .08, 28), std('#2c302c', { roughness: .45, metalness: .35 }))
-      housing.position.set(0, .13, .02)
+      const housing = new THREE.Mesh(new THREE.CylinderGeometry(.062, .07, .06, 24), std('#2c302c', { roughness: .45, metalness: .35 }))
+      housing.position.set(0, .11, .02)
       housing.castShadow = true
       g.add(housing)
-      const barrel = new THREE.Mesh(new THREE.CylinderGeometry(.06, .065, .05, 24), trimMat)
-      barrel.position.set(0, .095, .02)
+      const barrel = new THREE.Mesh(new THREE.CylinderGeometry(.048, .052, .035, 20), trimMat)
+      barrel.position.set(0, .082, .02)
       g.add(barrel)
-      const lens = new THREE.Mesh(new THREE.SphereGeometry(.058, 24, 16, 0, Math.PI * 2, 0, Math.PI / 2), glass)
-      lens.rotation.x = Math.PI
-      lens.position.set(0, .09, .02)
-      g.add(lens)
-      const lensCore = new THREE.Mesh(new THREE.SphereGeometry(.038, 20, 12), std('#1a211e', { roughness: .15, metalness: .5 }))
-      lensCore.position.set(0, .085, .02)
-      g.add(lensCore)
-      const led = new THREE.Mesh(new THREE.SphereGeometry(.022, 14, 10), std(laser ? '#7b5fbf' : '#d84a35', {
-        emissive: laser ? '#7d5bd6' : '#e0472b', emissiveIntensity: 1.4, roughness: .25
+      const lens = new THREE.Mesh(new THREE.SphereGeometry(.046, 20, 14, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshPhysicalMaterial({
+        color: '#d7e6df', transparent: true, opacity: .5, roughness: .04, metalness: .15, clearcoat: 1
       }))
-      led.position.set(0, .14, .13)
+      lens.rotation.x = Math.PI
+      lens.position.set(0, .078, .02)
+      g.add(lens)
+      const lensCore = new THREE.Mesh(new THREE.SphereGeometry(.03, 18, 12), std('#1a211e', { roughness: .15, metalness: .5 }))
+      lensCore.position.set(0, .074, .02)
+      g.add(lensCore)
+      const led = new THREE.Mesh(new THREE.SphereGeometry(.016, 12, 10), ledMat)
+      led.position.set(0, .13, .1)
       g.add(led)
       sensorGlow = led
-      const ledRing = new THREE.Mesh(new THREE.TorusGeometry(.03, .006, 8, 20), trimMat)
-      ledRing.rotation.x = -Math.PI / 2
-      ledRing.position.set(0, .14, .13)
-      g.add(ledRing)
-      const boardClip = new THREE.Mesh(new THREE.BoxGeometry(.2, .01, .26), green)
-      boardClip.position.set(0, .14, .02)
-      g.add(boardClip)
-      const ir = new THREE.Mesh(new THREE.SphereGeometry(.012, 10, 8), std('#b85a3c', { emissive: '#a3422a', emissiveIntensity: .6 }))
-      ir.position.set(-.09, .14, .12)
-      g.add(ir)
     })
   }
 
@@ -843,12 +1043,23 @@ function buildMouse(variant: string, order: string[]): DeviceModel {
   cursorGroup.visible = false
   root.add(cursorGroup)
 
+  addPlaque(
+    root,
+    ballType ? 'МЕХАНІЧНА · КУЛЬОВА' : laserType ? 'ЛАЗЕРНА' : 'ОПТИЧНА',
+    ballType ? 'кулька + два валики · кабель' : laserType ? 'лазерний діод · бездротова' : 'LED + камера · низький корпус',
+    accent,
+    .74,
+    .95,
+    .62,
+    .7
+  )
+
   const sync = makeSync(rigs, order, (state, dt, clock) => {
     const run = testing(state.phase)
     cursorGroup.visible = run
     if (run) {
       const angle = clock * .8
-      cursorGroup.position.set(Math.cos(angle) * .5, .045, .62 + Math.sin(angle) * .3)
+      cursorGroup.position.set(Math.cos(angle) * .5, .045, .72 + Math.sin(angle) * .3)
       cursorGroup.rotation.y = -angle
     }
     if (wheelMesh) wheelMesh.rotation.x = run ? clock * 1.4 : 0
@@ -860,8 +1071,13 @@ function buildMouse(variant: string, order: string[]): DeviceModel {
     void dt
   })
 
-  addContact(root, 1.15, 1.6, .36, .03)
-  return { root, camera: new THREE.Vector3(1.75, 1.45, 2.65), target: new THREE.Vector3(0, .26, 0), rigs, picks, sync }
+  addContact(root, 1.25, 1.65, .34, .02)
+  return {
+    root,
+    camera: ballType ? new THREE.Vector3(1.45, 1.2, 2.0) : laserType ? new THREE.Vector3(1.55, 1.12, 2.0) : new THREE.Vector3(1.5, 1.15, 2.0),
+    target: new THREE.Vector3(0, ballType ? .17 : laserType ? .13 : .15, .06),
+    rigs, picks, sync
+  }
 }
 
 /* ---------- keyboard ---------- */
@@ -1417,200 +1633,491 @@ function buildMic(variant: string, order: string[]): DeviceModel {
   const picks: THREE.Object3D[] = []
   const rig = shellPicks(root, rigs, picks)
 
-  const bodyMat = physical('#3c4140', .34, .5, .28)
   const darkMat = std('#242827', { roughness: .5, metalness: .25 })
+  const bodyMat = physical('#3c4140', .34, .5, .28)
+  const blackMat = physical('#262a29', .38, .45, .3)
   const chrome = std('#b2b8b5', { metalness: .92, roughness: .18 })
   const green = std('#2f6b52', { roughness: .5, metalness: .08, map: pcbTexture() })
   const grilleMaps = grilleTextures()
   const grilleMat = std('#9ba19c', { metalness: .82, roughness: .34, map: grilleMaps.map, bumpMap: grilleMaps.bump, bumpScale: .015 })
-  let led: THREE.Mesh | null = null
-  let bars: THREE.Mesh[] = []
+  const foamMat = std('#2d3230', { roughness: .92, metalness: .02 })
+  const ledRefs: THREE.Mesh[] = []
 
-  const base = new THREE.Mesh(new THREE.CylinderGeometry(.24, .27, .05, 32), darkMat)
-  base.position.y = .025
-  base.castShadow = base.receiveShadow = true
-  root.add(base)
-  const basePad = new THREE.Mesh(new THREE.CylinderGeometry(.255, .258, .014, 32), std('#1b1f1d', { roughness: .92 }))
-  basePad.position.y = .006
-  root.add(basePad)
-  const baseRing = new THREE.Mesh(new THREE.TorusGeometry(.235, .008, 8, 36), chrome)
-  baseRing.rotation.x = Math.PI / 2
-  baseRing.position.y = .052
-  root.add(baseRing)
-
-  rig('grille', [0, .8, 0], g => {
-    const mesh = new THREE.Mesh(new THREE.SphereGeometry(.2, 44, 28, 0, Math.PI * 2, 0, Math.PI / 2), grilleMat)
-    mesh.position.y = 1.08
-    mesh.castShadow = true
-    g.add(mesh)
-    const cap = new THREE.Mesh(new THREE.CircleGeometry(.055, 28), chrome)
-    cap.rotation.x = -Math.PI / 2
-    cap.position.y = 1.282
-    g.add(cap)
-    const rim = new THREE.Mesh(new THREE.TorusGeometry(.198, .008, 8, 40), chrome)
-    rim.rotation.x = Math.PI / 2
-    rim.position.y = 1.081
-    g.add(rim)
-    const band = new THREE.Mesh(new THREE.CylinderGeometry(.206, .206, .035, 36), chrome)
-    band.position.y = 1.005
-    g.add(band)
-    const seam = new THREE.Mesh(new THREE.TorusGeometry(.203, .004, 6, 40), std('#5a605d', { metalness: .6, roughness: .4 }))
-    seam.rotation.x = Math.PI / 2
-    seam.position.y = 1.135
-    g.add(seam)
-  })
-
-  rig('shell', [-.6, .05, -.12], g => {
-    const body = new THREE.Mesh(new THREE.CylinderGeometry(.2, .17, .82, 32), bodyMat)
+  if (variant === 'dynamic') {
+    /* Handheld dynamic vocal mic: ball grille, tapered metal body,
+     * on/off switch, XLR at the bottom. 1 unit ≈ 10 cm. */
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(.155, .12, 1.05, 36), bodyMat)
     body.position.y = .62
     body.castShadow = body.receiveShadow = true
-    g.add(body)
-    for (const y of [.35, .62, .9]) {
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(.196, .011, 10, 32), chrome)
-      ring.rotation.x = Math.PI / 2
-      ring.position.y = y
-      g.add(ring)
-    }
-    const seam = new THREE.Mesh(new THREE.CylinderGeometry(.202, .202, .006, 32), std('#202522', { roughness: .6, metalness: .3 }))
-    seam.position.y = .52
-    g.add(seam)
-    const badge = new THREE.Mesh(new THREE.PlaneGeometry(.2, .075), new THREE.MeshStandardMaterial({
-      map: badgeTexture(variant === 'dynamic' ? 'DYNAMIC' : 'CONDENSER', variant === 'dynamic' ? 'DM-10 · 600 Ω' : 'CM-20 · 48 V', '#d86231'),
-      roughness: .65
-    }))
-    badge.position.set(0, .73, .198)
-    g.add(badge)
-    const switchPlate = new THREE.Mesh(new THREE.BoxGeometry(.09, .035, .05), std('#b6bcb8', { metalness: .7, roughness: .3 }))
-    switchPlate.position.set(.17, .72, .06)
-    g.add(switchPlate)
-    const toggle = new THREE.Mesh(new THREE.BoxGeometry(.04, .022, .03), std('#d8d3c4', { roughness: .5 }))
-    toggle.position.set(.17, .742, .062)
-    g.add(toggle)
-    led = new THREE.Mesh(new THREE.SphereGeometry(.017, 12, 10), std('#d7683f', { emissive: '#d86231', emissiveIntensity: .5 }))
-    led.position.set(.17, .69, .115)
-    g.add(led)
-    for (let i = 0; i < 4; i++) {
-      const vent = new THREE.Mesh(new THREE.BoxGeometry(.07, .008, .012), std('#1b1f1d', { roughness: .7 }))
-      vent.position.set(-.17, .3 + i * .028, .11)
-      g.add(vent)
-    }
-  })
 
-  rig('capsule', [0, .5, .3], g => {
-    const capsule = new THREE.Mesh(new THREE.CylinderGeometry(.12, .12, .22, 28), darkMat)
-    capsule.position.y = .72
-    capsule.castShadow = true
-    g.add(capsule)
-    if (variant === 'dynamic') {
-      const magnet = new THREE.Mesh(new THREE.CylinderGeometry(.11, .11, .085, 28), std('#555a56', { metalness: .7, roughness: .35 }))
-      magnet.position.y = .665
+    rig('shell', [-.48, .04, -.1], g => {
+      g.add(body)
+      for (const y of [.32, .62, .92]) {
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(.148, .01, 10, 36), chrome)
+        ring.rotation.x = Math.PI / 2
+        ring.position.y = y
+        g.add(ring)
+      }
+      const seam = new THREE.Mesh(new THREE.CylinderGeometry(.157, .157, .006, 36), std('#202522', { roughness: .6, metalness: .3 }))
+      seam.position.y = .5
+      g.add(seam)
+      const badge = new THREE.Mesh(new THREE.PlaneGeometry(.2, .075), new THREE.MeshStandardMaterial({
+        map: badgeTexture('DYNAMIC', 'DM-10 · 600 Ω', '#d86231'), roughness: .65
+      }))
+      badge.position.set(0, .72, .154)
+      g.add(badge)
+      const switchPlate = new THREE.Mesh(new THREE.BoxGeometry(.09, .035, .05), std('#b6bcb8', { metalness: .7, roughness: .3 }))
+      switchPlate.position.set(.15, .7, .09)
+      g.add(switchPlate)
+      const toggle = new THREE.Mesh(new THREE.BoxGeometry(.04, .022, .03), std('#d8d3c4', { roughness: .5 }))
+      toggle.position.set(.15, .722, .092)
+      g.add(toggle)
+      for (let i = 0; i < 4; i++) {
+        const vent = new THREE.Mesh(new THREE.BoxGeometry(.07, .008, .012), std('#1b1f1d', { roughness: .7 }))
+        vent.position.set(-.15, .3 + i * .028, .105)
+        g.add(vent)
+      }
+      const led = new THREE.Mesh(new THREE.SphereGeometry(.014, 12, 10), std('#d7683f', { emissive: '#d86231', emissiveIntensity: .5 }))
+      led.position.set(.15, .66, .135)
+      g.add(led)
+      ledRefs.push(led)
+    })
+
+    rig('grille', [.05, .82, .02], g => {
+      const mesh = new THREE.Mesh(new THREE.SphereGeometry(.185, 44, 28, 0, Math.PI * 2, 0, Math.PI / 2), grilleMat)
+      mesh.position.y = 1.17
+      mesh.castShadow = true
+      g.add(mesh)
+      const cap = new THREE.Mesh(new THREE.CircleGeometry(.05, 24), chrome)
+      cap.rotation.x = -Math.PI / 2
+      cap.position.y = 1.355
+      g.add(cap)
+      const rim = new THREE.Mesh(new THREE.TorusGeometry(.182, .008, 8, 40), chrome)
+      rim.rotation.x = Math.PI / 2
+      rim.position.y = 1.17
+      g.add(rim)
+      const band = new THREE.Mesh(new THREE.CylinderGeometry(.188, .188, .035, 36), chrome)
+      band.position.y = 1.145
+      g.add(band)
+      const seam = new THREE.Mesh(new THREE.TorusGeometry(.185, .004, 6, 40), std('#5a605d', { metalness: .6, roughness: .4 }))
+      seam.rotation.x = Math.PI / 2
+      seam.position.y = 1.24
+      g.add(seam)
+    })
+
+    rig('capsule', [.3, .55, .35], g => {
+      const capsule = new THREE.Mesh(new THREE.CylinderGeometry(.1, .1, .2, 28), darkMat)
+      capsule.position.y = 1.12
+      capsule.castShadow = true
+      g.add(capsule)
+      const magnet = new THREE.Mesh(new THREE.CylinderGeometry(.095, .095, .075, 28), std('#555a56', { metalness: .7, roughness: .35 }))
+      magnet.position.y = 1.07
       g.add(magnet)
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(.085, .085, .02, 24), chrome)
-      pole.position.y = .715
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(.075, .075, .018, 24), chrome)
+      pole.position.y = 1.11
       g.add(pole)
       for (let i = 0; i < 4; i++) {
-        const coil = new THREE.Mesh(new THREE.TorusGeometry(.092, .006, 8, 28), std('#b5854f', { metalness: .85, roughness: .28 }))
+        const coil = new THREE.Mesh(new THREE.TorusGeometry(.086, .005, 8, 28), std('#b5854f', { metalness: .85, roughness: .28 }))
         coil.rotation.x = Math.PI / 2
-        coil.position.y = .61 + i * .022
+        coil.position.y = 1.025 + i * .02
         g.add(coil)
       }
-      const diaphragm = new THREE.Mesh(new THREE.SphereGeometry(.101, 28, 12, 0, Math.PI * 2, 0, Math.PI / 2), std('#d8d3c4', { roughness: .5, metalness: .05 }))
-      diaphragm.scale.y = .22
-      diaphragm.position.y = .742
+      const diaphragm = new THREE.Mesh(new THREE.SphereGeometry(.096, 28, 12, 0, Math.PI * 2, 0, Math.PI / 2), std('#d8d3c4', { roughness: .5, metalness: .05 }))
+      diaphragm.scale.y = .2
+      diaphragm.position.y = 1.155
       g.add(diaphragm)
-      const surround = new THREE.Mesh(new THREE.TorusGeometry(.098, .008, 8, 30), std('#9c9687', { roughness: .6 }))
-      surround.rotation.x = Math.PI / 2
-      surround.position.y = .743
-      g.add(surround)
-    } else {
-      const backplate = new THREE.Mesh(new THREE.CylinderGeometry(.104, .104, .008, 28), std('#c9b98a', { metalness: .8, roughness: .25 }))
-      backplate.position.y = .69
-      g.add(backplate)
-      const backHoles = new THREE.Mesh(new THREE.CircleGeometry(.096, 28), new THREE.MeshStandardMaterial({
-        map: grilleMaps.map, metalness: .8, roughness: .3
+    })
+
+    rig('pcb', [-.78, .3, .08], g => {
+      const board = new THREE.Mesh(new THREE.BoxGeometry(.14, .012, .26), green)
+      board.position.y = .52
+      board.castShadow = true
+      g.add(board)
+      const chip = new THREE.Mesh(new THREE.BoxGeometry(.07, .018, .07), std('#1f231f', { roughness: .55 }))
+      chip.position.set(0, .535, .04)
+      g.add(chip)
+      const chipTop = new THREE.Mesh(new THREE.PlaneGeometry(.06, .06), new THREE.MeshStandardMaterial({ map: chipTexture('MX-2', 'PREAMP'), roughness: .7 }))
+      chipTop.rotation.x = -Math.PI / 2
+      chipTop.position.set(0, .545, .04)
+      g.add(chipTop)
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(.022, .022, .05, 12), std('#3a4a52', { metalness: .45, roughness: .4 }))
+      cap.position.set(-.04, .55, -.03)
+      g.add(cap)
+    })
+
+    rig('connector', [0, .02, .58], g => {
+      const housing = new THREE.Mesh(new THREE.CylinderGeometry(.105, .105, .16, 24), chrome)
+      housing.position.y = .13
+      housing.castShadow = true
+      g.add(housing)
+      const insert = new THREE.Mesh(new THREE.CylinderGeometry(.09, .09, .03, 24), std('#1d211f', { roughness: .55 }))
+      insert.position.y = .06
+      g.add(insert)
+      for (let i = 0; i < 3; i++) {
+        const pin = new THREE.Mesh(new THREE.CylinderGeometry(.011, .011, .045, 10), std('#d2b071', { metalness: .88, roughness: .22 }))
+        const angle = i / 3 * Math.PI * 2 + Math.PI / 2
+        pin.position.set(Math.cos(angle) * .04, .028, Math.sin(angle) * .04)
+        g.add(pin)
+      }
+      const lock = new THREE.Mesh(new THREE.BoxGeometry(.028, .055, .05), chrome)
+      lock.position.set(.11, .13, 0)
+      g.add(lock)
+      const collar = new THREE.Mesh(new THREE.TorusGeometry(.1, .008, 8, 28), std('#8d938f', { metalness: .7, roughness: .35 }))
+      collar.rotation.x = Math.PI / 2
+      collar.position.y = .21
+      g.add(collar)
+    })
+
+    addPlaque(root, 'ДИНАМІЧНИЙ · ручний', 'котушка в магніті · XLR · без живлення', '#d86231', 1.15, .72)
+    addContact(root, .78, .78, .36, 0)
+  } else if (variant === 'condenser') {
+    /* Large-diaphragm condenser on a desk stand, with shock mount and
+     * pop filter. 1 unit ≈ 10 cm. */
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(.26, .28, .05, 36), darkMat)
+    base.position.y = .025
+    base.castShadow = base.receiveShadow = true
+    const basePad = new THREE.Mesh(new THREE.CylinderGeometry(.275, .278, .012, 36), std('#1b1f1d', { roughness: .92 }))
+    basePad.position.y = .006
+
+    rig('shell', [0, .62, 0], g => {
+      g.add(base)
+      g.add(basePad)
+      const stem = new THREE.Mesh(new THREE.CylinderGeometry(.028, .036, .62, 18), chrome)
+      stem.position.set(0, .31, -.34)
+      stem.castShadow = true
+      g.add(stem)
+      const elbow = new THREE.Mesh(new THREE.SphereGeometry(.04, 16, 12), chrome)
+      elbow.position.set(0, .62, -.34)
+      g.add(elbow)
+      const yoke = new THREE.Mesh(new THREE.TorusGeometry(.205, .012, 8, 36, Math.PI), chrome)
+      yoke.rotation.y = Math.PI / 2
+      yoke.position.set(0, .74, -.12)
+      g.add(yoke)
+      const bodyShell = new THREE.Mesh(new THREE.CylinderGeometry(.14, .14, .38, 32), bodyMat)
+      bodyShell.rotation.x = Math.PI / 2
+      bodyShell.position.set(0, .74, -.28)
+      bodyShell.castShadow = true
+      g.add(bodyShell)
+      const tail = new THREE.Mesh(new THREE.CylinderGeometry(.125, .1, .08, 28), darkMat)
+      tail.rotation.x = Math.PI / 2
+      tail.position.set(0, .74, -.5)
+      g.add(tail)
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(.14, .009, 8, 32), chrome)
+      ring.position.set(0, .74, -.1)
+      g.add(ring)
+      const badge = new THREE.Mesh(new THREE.PlaneGeometry(.22, .08), new THREE.MeshStandardMaterial({
+        map: badgeTexture('CONDENSER', 'CM-20 · 48 V', '#3f7bb0'), roughness: .65
       }))
-      backHoles.rotation.x = -Math.PI / 2
-      backHoles.position.y = .695
-      g.add(backHoles)
-      const spacer = new THREE.Mesh(new THREE.TorusGeometry(.092, .007, 8, 28), chrome)
-      spacer.rotation.x = Math.PI / 2
-      spacer.position.y = .72
-      g.add(spacer)
-      const diaphragm = new THREE.Mesh(new THREE.CircleGeometry(.093, 32), new THREE.MeshPhysicalMaterial({
+      badge.position.set(0, .74, -.28)
+      badge.rotation.y = Math.PI / 2
+      badge.position.x = .142
+      g.add(badge)
+      // Pop filter clamped to the stand, in front of the capsule.
+      const hoop = new THREE.Mesh(new THREE.TorusGeometry(.21, .012, 8, 40), darkMat)
+      hoop.position.set(0, .74, .34)
+      g.add(hoop)
+      const mesh = new THREE.Mesh(new THREE.CircleGeometry(.2, 40), new THREE.MeshStandardMaterial({
+        map: grilleMaps.map, metalness: .55, roughness: .45, transparent: true, opacity: .6, side: THREE.DoubleSide
+      }))
+      mesh.position.set(0, .74, .338)
+      g.add(mesh)
+      const arm = new THREE.Mesh(new THREE.CylinderGeometry(.012, .012, .28, 10), chrome)
+      arm.rotation.z = Math.PI / 2
+      arm.position.set(.24, .74, .34)
+      g.add(arm)
+    })
+
+    rig('grille', [0, .16, .72], g => {
+      const front = new THREE.Mesh(new THREE.CylinderGeometry(.145, .14, .12, 36), grilleMat)
+      front.rotation.x = Math.PI / 2
+      front.position.set(0, .74, .0)
+      front.castShadow = true
+      g.add(front)
+      const face = new THREE.Mesh(new THREE.CircleGeometry(.138, 36), grilleMat)
+      face.position.set(0, .74, .062)
+      g.add(face)
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(.148, .009, 8, 36), chrome)
+      ring.position.set(0, .74, .06)
+      g.add(ring)
+    })
+
+    rig('capsule', [.55, .36, .5], g => {
+      const cylinder = new THREE.Mesh(new THREE.CylinderGeometry(.1, .1, .18, 28), darkMat)
+      cylinder.rotation.x = Math.PI / 2
+      cylinder.position.set(0, .74, -.1)
+      cylinder.castShadow = true
+      g.add(cylinder)
+      const backplate = new THREE.Mesh(new THREE.CylinderGeometry(.095, .095, .008, 28), std('#c9b98a', { metalness: .8, roughness: .25 }))
+      backplate.rotation.x = Math.PI / 2
+      backplate.position.set(0, .74, -.02)
+      g.add(backplate)
+      const diaphragm = new THREE.Mesh(new THREE.CircleGeometry(.088, 32), new THREE.MeshPhysicalMaterial({
         color: '#d8b76a', metalness: .65, roughness: .3, transparent: true, opacity: .72,
         clearcoat: 1, clearcoatRoughness: .2, side: THREE.DoubleSide
       }))
-      diaphragm.rotation.x = -Math.PI / 2
-      diaphragm.position.y = .755
+      diaphragm.position.set(0, .74, -.005)
       g.add(diaphragm)
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(.104, .008, 8, 30), std('#c9b98a', { metalness: .8, roughness: .25 }))
+      const spacer = new THREE.Mesh(new THREE.TorusGeometry(.092, .007, 8, 28), chrome)
+      spacer.position.set(0, .74, .01)
+      g.add(spacer)
+    })
+
+    rig('pcb', [.45, .22, -.3], g => {
+      const board = new THREE.Mesh(new THREE.BoxGeometry(.11, .012, .22), green)
+      board.position.set(0, .74, -.36)
+      board.castShadow = true
+      g.add(board)
+      const chip = new THREE.Mesh(new THREE.BoxGeometry(.07, .018, .07), std('#1f231f', { roughness: .55 }))
+      chip.position.set(0, .755, -.33)
+      g.add(chip)
+      const trimmer = new THREE.Mesh(new THREE.CylinderGeometry(.022, .022, .018, 14), std('#8e9188', { metalness: .55, roughness: .35 }))
+      trimmer.position.set(.03, .755, -.41)
+      g.add(trimmer)
+    })
+
+    rig('connector', [0, .06, -.68], g => {
+      const housing = new THREE.Mesh(new THREE.CylinderGeometry(.1, .1, .16, 24), chrome)
+      housing.rotation.x = Math.PI / 2
+      housing.position.set(0, .74, -.56)
+      housing.castShadow = true
+      g.add(housing)
+      const insert = new THREE.Mesh(new THREE.CylinderGeometry(.085, .085, .03, 24), std('#1d211f', { roughness: .55 }))
+      insert.rotation.x = Math.PI / 2
+      insert.position.set(0, .74, -.64)
+      g.add(insert)
+      for (let i = 0; i < 3; i++) {
+        const pin = new THREE.Mesh(new THREE.CylinderGeometry(.01, .01, .04, 10), std('#d2b071', { metalness: .88, roughness: .22 }))
+        const angle = i / 3 * Math.PI * 2 + Math.PI / 2
+        pin.rotation.x = Math.PI / 2
+        pin.position.set(Math.cos(angle) * .038, .74 + Math.sin(angle) * .038, -.66)
+        g.add(pin)
+      }
+    })
+
+    addPlaque(root, 'КОНДЕНСАТОРНИЙ · настільний', 'пластини + 48 В · шок-маунт і поп-фільтр', '#3f7bb0', 1.25, .62)
+    addContact(root, .82, .82, .36, 0)
+  } else if (variant === 'lavalier') {
+    /* Lavalier (lapel) mic: tiny capsule, tie clip, thin cable and 3.5 mm
+     * jack, presented on a small clip stand. 1 unit ≈ 10 cm. */
+    const standBase = new THREE.Mesh(new THREE.CylinderGeometry(.11, .12, .03, 28), darkMat)
+    standBase.position.y = .015
+    standBase.castShadow = true
+    const standRod = new THREE.Mesh(new THREE.CylinderGeometry(.01, .01, .42, 10), chrome)
+    standRod.position.set(0, .23, -.12)
+    const standArm = new THREE.Mesh(new THREE.CylinderGeometry(.008, .008, .14, 8), chrome)
+    standArm.rotation.x = Math.PI / 2
+    standArm.position.set(0, .43, -.06)
+
+    rig('shell', [0, .34, 0], g => {
+      g.add(standBase)
+      g.add(standRod)
+      g.add(standArm)
+      const body = new THREE.Mesh(new THREE.CylinderGeometry(.07, .065, .3, 24), blackMat)
+      body.position.y = .6
+      body.castShadow = true
+      g.add(body)
+      const seam = new THREE.Mesh(new THREE.TorusGeometry(.067, .005, 6, 24), chrome)
+      seam.rotation.x = Math.PI / 2
+      seam.position.y = .49
+      g.add(seam)
+      // Tie clip: two springy prongs on the back.
+      for (const side of [-1, 1]) {
+        const prong = new THREE.Mesh(new THREE.BoxGeometry(.014, .28, .012), chrome)
+        prong.position.set(side * .045, .56, -.075)
+        prong.rotation.x = -.16
+        g.add(prong)
+      }
+      const clipBridge = new THREE.Mesh(new THREE.BoxGeometry(.11, .014, .012), chrome)
+      clipBridge.position.set(0, .42, -.085)
+      g.add(clipBridge)
+    })
+
+    rig('grille', [0, .5, .14], g => {
+      const cap = new THREE.Mesh(new THREE.SphereGeometry(.075, 28, 18, 0, Math.PI * 2, 0, Math.PI / 2), grilleMat)
+      cap.position.y = .75
+      cap.castShadow = true
+      g.add(cap)
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(.074, .006, 8, 28), chrome)
       ring.rotation.x = Math.PI / 2
-      ring.position.y = .757
+      ring.position.y = .75
       g.add(ring)
-    }
-    for (const [x, z, color] of [[-.05, .04, '#b2483a'], [.05, .04, '#2f3c35']] as const) {
-      const wire = new THREE.Mesh(new THREE.CylinderGeometry(.004, .004, .14, 6), std(color, { roughness: .8 }))
-      wire.position.set(x, .6, z)
+    })
+
+    rig('capsule', [.22, .4, .18], g => {
+      const capsule = new THREE.Mesh(new THREE.CylinderGeometry(.045, .045, .09, 20), darkMat)
+      capsule.position.y = .7
+      capsule.castShadow = true
+      g.add(capsule)
+      const diaphragm = new THREE.Mesh(new THREE.CircleGeometry(.04, 24), new THREE.MeshPhysicalMaterial({
+        color: '#d8b76a', metalness: .6, roughness: .32, side: THREE.DoubleSide
+      }))
+      diaphragm.rotation.x = -Math.PI / 2
+      diaphragm.position.y = .748
+      g.add(diaphragm)
+      const wire = new THREE.Mesh(new THREE.CylinderGeometry(.004, .004, .12, 6), std('#b2483a', { roughness: .8 }))
+      wire.position.set(.02, .63, 0)
       g.add(wire)
-    }
-  })
+    })
 
-  rig('pcb', [.55, .4, 0], g => {
-    const board = new THREE.Mesh(new THREE.BoxGeometry(.16, .012, .32), green)
-    board.position.y = .52
-    board.castShadow = true
-    g.add(board)
-    const chip = new THREE.Mesh(new THREE.BoxGeometry(.08, .02, .08), std('#1f231f', { roughness: .55 }))
-    chip.position.set(0, .536, .06)
-    g.add(chip)
-    const chipTop = new THREE.Mesh(new THREE.PlaneGeometry(.065, .065), new THREE.MeshStandardMaterial({ map: chipTexture('MX-2', 'PREAMP'), roughness: .7 }))
-    chipTop.rotation.x = -Math.PI / 2
-    chipTop.position.set(0, .547, .06)
-    g.add(chipTop)
-    const trimmer = new THREE.Mesh(new THREE.CylinderGeometry(.026, .026, .02, 14), std('#8e9188', { metalness: .55, roughness: .35 }))
-    trimmer.position.set(.04, .537, -.09)
-    g.add(trimmer)
-    const cap = new THREE.Mesh(new THREE.CylinderGeometry(.024, .024, .055, 14), std('#3a4a52', { metalness: .45, roughness: .4 }))
-    cap.position.set(-.045, .55, -.03)
-    g.add(cap)
-    const connector = new THREE.Mesh(new THREE.BoxGeometry(.05, .03, .05), std('#d8d3c4', { roughness: .55 }))
-    connector.position.set(0, .54, -.14)
-    g.add(connector)
-  })
+    rig('pcb', [-.24, .28, -.1], g => {
+      const board = new THREE.Mesh(new THREE.BoxGeometry(.06, .01, .12), green)
+      board.position.y = .56
+      board.castShadow = true
+      g.add(board)
+      const chip = new THREE.Mesh(new THREE.BoxGeometry(.035, .012, .035), std('#1f231f', { roughness: .55 }))
+      chip.position.set(0, .57, .02)
+      g.add(chip)
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(.012, .012, .03, 10), std('#3a4a52', { metalness: .45, roughness: .4 }))
+      cap.position.set(0, .575, -.03)
+      g.add(cap)
+    })
 
-  rig('connector', [0, .02, .62], g => {
-    const housing = new THREE.Mesh(new THREE.CylinderGeometry(.11, .11, .16, 24), chrome)
-    housing.position.y = .12
-    housing.castShadow = true
-    g.add(housing)
-    const insert = new THREE.Mesh(new THREE.CylinderGeometry(.095, .095, .03, 24), std('#1d211f', { roughness: .55 }))
-    insert.position.y = .21
-    g.add(insert)
-    for (let i = 0; i < 3; i++) {
-      const pin = new THREE.Mesh(new THREE.CylinderGeometry(.012, .012, .05, 10), std('#d2b071', { metalness: .88, roughness: .22 }))
-      const angle = i / 3 * Math.PI * 2 + Math.PI / 2
-      pin.position.set(Math.cos(angle) * .045, .235, Math.sin(angle) * .045)
-      g.add(pin)
-    }
-    const lock = new THREE.Mesh(new THREE.BoxGeometry(.03, .06, .05), chrome)
-    lock.position.set(.115, .14, 0)
-    g.add(lock)
-    const collar = new THREE.Mesh(new THREE.TorusGeometry(.105, .008, 8, 28), std('#8d938f', { metalness: .7, roughness: .35 }))
-    collar.rotation.x = Math.PI / 2
-    collar.position.y = .045
-    g.add(collar)
-  })
+    rig('connector', [.28, .04, .42], g => {
+      // Thin cable from the capsule down to a 3.5 mm jack.
+      const curve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0, .46, 0),
+        new THREE.Vector3(.08, .3, .06),
+        new THREE.Vector3(.26, .12, .14),
+        new THREE.Vector3(.4, .09, .18)
+      ])
+      const cable = new THREE.Mesh(new THREE.TubeGeometry(curve, 24, .012, 8), std('#1c1f1e', { roughness: .85 }))
+      cable.castShadow = true
+      g.add(cable)
+      const plug = new THREE.Mesh(new THREE.CylinderGeometry(.024, .024, .12, 14), chrome)
+      plug.rotation.z = Math.PI / 2
+      plug.position.set(.47, .09, .18)
+      g.add(plug)
+      const tip = new THREE.Mesh(new THREE.CylinderGeometry(.009, .009, .05, 10), std('#d2b071', { metalness: .88, roughness: .22 }))
+      tip.rotation.z = Math.PI / 2
+      tip.position.set(.545, .09, .18)
+      g.add(tip)
+      const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(.025, .025, .025, 14), std('#2b2e2c', { roughness: .6 }))
+      sleeve.rotation.z = Math.PI / 2
+      sleeve.position.set(.41, .09, .18)
+      g.add(sleeve)
+    })
+
+    addPlaque(root, 'LAVALIER · петличковий', 'кліпса на одяг · тонкий кабель · 3,5 мм', '#8f6f3f', .95, .5)
+    addContact(root, .62, .55, .34, 0)
+  } else {
+    /* Over-ear headset with a boom microphone. 1 unit ≈ 10 cm. */
+    rig('shell', [0, .5, 0], g => {
+      const band = new THREE.Mesh(new THREE.TorusGeometry(.44, .035, 10, 48, Math.PI), blackMat)
+      band.position.y = .5
+      band.castShadow = true
+      g.add(band)
+      const pad = new THREE.Mesh(new THREE.TorusGeometry(.44, .022, 8, 48, Math.PI), std('#343938', { roughness: .85 }))
+      pad.position.y = .5
+      pad.position.z = -.02
+      g.add(pad)
+      for (const side of [-1, 1]) {
+        const cup = new THREE.Mesh(new THREE.CylinderGeometry(.155, .155, .11, 28), blackMat)
+        cup.rotation.z = Math.PI / 2
+        cup.position.set(side * .44, .5, 0)
+        cup.castShadow = true
+        g.add(cup)
+        const cushion = new THREE.Mesh(new THREE.TorusGeometry(.13, .035, 10, 28), std('#2a2e2d', { roughness: .9 }))
+        cushion.rotation.y = Math.PI / 2
+        cushion.position.set(side * .5, .5, 0)
+        g.add(cushion)
+        const fork = new THREE.Mesh(new THREE.BoxGeometry(.03, .16, .03), chrome)
+        fork.position.set(side * .44, .64, 0)
+        g.add(fork)
+        const disc = new THREE.Mesh(new THREE.CircleGeometry(.08, 24), std('#4a504d', { metalness: .5, roughness: .35 }))
+        disc.rotation.y = side * Math.PI / 2
+        disc.position.set(side * .5, .5, 0)
+        g.add(disc)
+      }
+      // Boom arm from the left cup towards the mouth.
+      const boomCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(-.44, .48, .02),
+        new THREE.Vector3(-.42, .34, .16),
+        new THREE.Vector3(-.26, .3, .3),
+        new THREE.Vector3(-.12, .32, .36)
+      ])
+      const boom = new THREE.Mesh(new THREE.TubeGeometry(boomCurve, 22, .014, 8), std('#2b2f2e', { roughness: .6 }))
+      boom.castShadow = true
+      g.add(boom)
+    })
+
+    rig('grille', [-.12, .18, .42], g => {
+      const foam = new THREE.Mesh(new THREE.SphereGeometry(.062, 24, 16), foamMat)
+      foam.position.set(-.1, .34, .37)
+      foam.scale.set(1, 1.1, 1.3)
+      foam.castShadow = true
+      g.add(foam)
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(.045, .008, 8, 24), chrome)
+      ring.rotation.y = Math.PI / 2
+      ring.position.set(-.05, .33, .34)
+      g.add(ring)
+    })
+
+    rig('capsule', [-.3, .3, .52], g => {
+      const capsule = new THREE.Mesh(new THREE.CylinderGeometry(.028, .028, .07, 18), darkMat)
+      capsule.rotation.z = Math.PI / 2
+      capsule.position.set(-.1, .33, .34)
+      capsule.castShadow = true
+      g.add(capsule)
+      const diaphragm = new THREE.Mesh(new THREE.CircleGeometry(.025, 20), std('#d8b76a', { metalness: .6, roughness: .35, side: THREE.DoubleSide }))
+      diaphragm.rotation.y = Math.PI / 2
+      diaphragm.position.set(-.135, .33, .34)
+      g.add(diaphragm)
+    })
+
+    rig('pcb', [.52, .24, 0], g => {
+      const board = new THREE.Mesh(new THREE.BoxGeometry(.012, .1, .11), green)
+      board.position.set(.44, .5, 0)
+      board.castShadow = true
+      g.add(board)
+      const chip = new THREE.Mesh(new THREE.BoxGeometry(.016, .045, .045), std('#1f231f', { roughness: .55 }))
+      chip.position.set(.446, .49, .02)
+      g.add(chip)
+      const jack = new THREE.Mesh(new THREE.CylinderGeometry(.02, .02, .05, 12), chrome)
+      jack.rotation.x = Math.PI / 2
+      jack.position.set(.44, .44, -.06)
+      g.add(jack)
+    })
+
+    rig('connector', [.45, .02, .42], g => {
+      const curve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(.44, .42, -.05),
+        new THREE.Vector3(.52, .25, -.12),
+        new THREE.Vector3(.6, .08, -.02),
+        new THREE.Vector3(.62, .05, .16)
+      ])
+      const cable = new THREE.Mesh(new THREE.TubeGeometry(curve, 24, .012, 8), std('#1c1f1e', { roughness: .85 }))
+      cable.castShadow = true
+      g.add(cable)
+      const plug = new THREE.Mesh(new THREE.BoxGeometry(.07, .045, .11), std('#2b2e2c', { roughness: .55 }))
+      plug.position.set(.62, .05, .24)
+      g.add(plug)
+      const usb = new THREE.Mesh(new THREE.BoxGeometry(.055, .022, .05), chrome)
+      usb.position.set(.62, .035, .31)
+      g.add(usb)
+    })
+
+    addPlaque(root, 'ГАРНІТУРА · headset', 'навушники + мікрофон на штанзі', '#5b6f8f', 1.15, .62)
+    addContact(root, .95, .62, .34, 0)
+  }
 
   // Sound level bars appear only during the functional test.
   const meter = new THREE.Group()
+  const meterAt = variant === 'dynamic'
+    ? new THREE.Vector3(-.5, .55, .55)
+    : variant === 'condenser'
+      ? new THREE.Vector3(-.52, .5, .7)
+      : variant === 'lavalier'
+        ? new THREE.Vector3(-.34, .55, .4)
+        : new THREE.Vector3(-.5, .42, .55)
   for (let i = 0; i < 7; i++) {
-    const bar = new THREE.Mesh(new THREE.BoxGeometry(.035, .18, .035), std('#df9a5b', { emissive: '#d86231', emissiveIntensity: .5 }))
-    bar.position.set(-.45 + i * .08, .55, .55)
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(.032, .18, .032), std('#df9a5b', { emissive: '#d86231', emissiveIntensity: .5 }))
+    bar.position.set(0, .09, i * .06)
     meter.add(bar)
-    bars.push(bar)
   }
+  meter.position.copy(meterAt)
   meter.visible = false
   root.add(meter)
+  const bars = meter.children as THREE.Mesh[]
 
   const sync = makeSync(rigs, order, (state, dt, clock) => {
     const run = testing(state.phase)
@@ -1618,17 +2125,30 @@ function buildMic(variant: string, order: string[]): DeviceModel {
     bars.forEach((bar, index) => {
       const scale = run ? .35 + Math.abs(Math.sin(clock * 3.2 + index * .7)) * 1.8 : .25
       bar.scale.y = scale
-      bar.position.y = .1 + .09 * scale
+      bar.position.y = .09 * scale
     })
-    if (led) {
+    ledRefs.forEach((led, index) => {
       const material = led.material as THREE.MeshStandardMaterial
-      material.emissiveIntensity = run ? 1.2 + Math.sin(clock * 4) * .8 : .5
-    }
+      material.emissiveIntensity = run ? 1.2 + Math.sin(clock * 4 + index) * .8 : .5
+    })
     void dt
   })
 
-  addContact(root, .76, .76, .36, 0)
-  return { root, camera: new THREE.Vector3(1.9, 1.8, 2.5), target: new THREE.Vector3(0, .72, 0), rigs, picks, sync }
+  const camera = variant === 'lavalier'
+    ? new THREE.Vector3(1.05, 1.05, 1.35)
+    : variant === 'condenser'
+      ? new THREE.Vector3(1.8, 1.55, 2.05)
+      : variant === 'headset'
+        ? new THREE.Vector3(1.7, 1.45, 1.95)
+        : new THREE.Vector3(1.6, 1.5, 2.05)
+  const target = variant === 'lavalier'
+    ? new THREE.Vector3(0, .42, .1)
+    : variant === 'condenser'
+      ? new THREE.Vector3(0, .55, .1)
+      : variant === 'headset'
+        ? new THREE.Vector3(0, .55, .1)
+        : new THREE.Vector3(0, .72, 0)
+  return { root, camera, target, rigs, picks, sync }
 }
 
 /* ---------- hard drive ---------- */
@@ -1897,225 +2417,241 @@ function buildHdd(order: string[]): DeviceModel {
 
 /* ---------- solid state drive ---------- */
 
+const driveLabelTexture = (accent: string, title: string, sub: string, lines: string[]) =>
+  canvasTexture(512, 256, (ctx, w, h) => {
+    ctx.fillStyle = '#232722'
+    ctx.fillRect(0, 0, w, h)
+    const random = rng(257)
+    for (let i = 0; i < 900; i++) {
+      ctx.fillStyle = random() > .5 ? `rgba(255,255,255,${(random() * .04).toFixed(3)})` : `rgba(0,0,0,${(random() * .12).toFixed(3)})`
+      ctx.fillRect(random() * w, random() * h, 1, 1)
+    }
+    ctx.fillStyle = accent
+    ctx.fillRect(0, 0, 14, h)
+    ctx.textAlign = 'left'
+    ctx.fillStyle = '#f2eddf'
+    const head = fitFont(ctx, title, w - 210, 44, 24, 700, '"Arial", sans-serif')
+    ctx.fillText(head.text, 34, 72)
+    ctx.fillStyle = '#c9d0c4'
+    const note = fitFont(ctx, sub, w - 210, 22, 12, 600, '"Arial", sans-serif')
+    ctx.fillText(note.text, 34, 106)
+    ctx.font = '600 18px "Courier New", monospace'
+    ctx.fillStyle = '#8f998b'
+    lines.forEach((line, index) => ctx.fillText(line, 34, 140 + index * 24))
+    ctx.fillStyle = accent
+    ctx.fillRect(34, 206, 72, 6)
+    ctx.strokeStyle = 'rgba(226,219,200,.25)'
+    ctx.lineWidth = 2
+    ctx.strokeRect(7, 7, w - 14, h - 14)
+    const barRandom = rng(263)
+    let x = 336
+    while (x < w - 24) {
+      const bar = 1 + Math.floor(barRandom() * 5)
+      if (barRandom() > .36) {
+        ctx.fillStyle = '#e9e4d8'
+        ctx.fillRect(x, 120, bar, 70)
+      }
+      x += bar + 2
+    }
+    ctx.fillStyle = '#8f998b'
+    ctx.font = '600 14px "Courier New", monospace'
+    ctx.fillText('S/N 24-09 117 0842', 336, 214)
+  })
+
 function buildSsd(variant: string, order: string[]): DeviceModel {
   const root = new THREE.Group()
   const rigs = new Map<string, PartRig>()
   const picks: THREE.Object3D[] = []
   const rig = shellPicks(root, rigs, picks)
 
-  const shellMat = std('#5b615e', { metalness: .62, roughness: .4, map: brushedTexture('#6a706c', [4, 2]) })
-  const shellDark = std('#474d49', { metalness: .55, roughness: .48, map: brushedTexture('#555b57', [4, 2]) })
+  /* Real 2.5″ SATA SSD: 100 × 69.85 × 7 mm. One scene unit is 100 mm,
+   * so the case is 1.0 × .699 × .07. */
+  const L = 1
+  const W = .699
+  const H = .072
+
+  const shellMat = std('#6c7370', { metalness: .7, roughness: .36, map: brushedTexture('#767d79', [3, 2]) })
+  const shellDark = std('#4b524e', { metalness: .55, roughness: .45 })
+  const socketMat = std('#24282a', { roughness: .6, metalness: .16 })
   const dark = std('#2b302c', { roughness: .55, metalness: .2 })
   const green = std('#2f6b52', { roughness: .5, metalness: .08, map: pcbTexture() })
   const chipMat = std('#20241f', { roughness: .5, metalness: .1 })
   const gold = std('#d0a95f', { metalness: .88, roughness: .27 })
-  const screwMat = std('#41463f', { metalness: .6, roughness: .36 })
+  const screwMat = std('#3f4541', { metalness: .65, roughness: .34 })
   const torx = torxGeometry()
-  let leds: THREE.Mesh[] = []
+  const leds: THREE.Mesh[] = []
 
-  const base = rounded(1.08, .07, .74, .03, shellMat)
-  base.position.y = .035
+  // Bottom aluminium tub (0–28 % of the height).
+  const base = rounded(L, H * .4, W, .018, shellMat)
+  base.position.y = H * .2
   base.receiveShadow = true
   root.add(base)
-  const foot = new THREE.Mesh(new THREE.BoxGeometry(.9, .016, .6), std('#242925', { roughness: .85 }))
-  foot.position.y = .078
+  const foot = new THREE.Mesh(new THREE.BoxGeometry(.9, .008, .6), std('#2a2f2b', { roughness: .9 }))
+  foot.position.y = H * .405
   root.add(foot)
-  const gasket = rounded(1.06, .008, .72, .028, std('#333834', { roughness: .8 }))
-  gasket.position.y = .177
+  const gasket = rounded(L * .985, .004, W * .985, .02, std('#333834', { roughness: .8 }))
+  gasket.position.y = H * .44
   root.add(gasket)
 
-  rig('cables', [-.9, .34, .55], g => {
-    const dataMat = std('#8d3830', { roughness: .78 })
-    const powerMat = std('#2b2e2b', { roughness: .8 })
+  // The SATA connector housing is part of the case, so it stays in place while
+  // the lid, board and chips lift away.
+  rig('connector', [.64, .16, 0], g => {
+    // L-shaped SATA shroud: short 7-pin data block + taller 15-pin power block.
+    const data = rounded(.075, H * .55, .19, .008, socketMat)
+    data.position.set(.545, H * .34, .145)
+    g.add(data)
+    const power = rounded(.075, H * .72, .29, .008, socketMat)
+    power.position.set(.545, H * .36, -.135)
+    g.add(power)
+    const divider = new THREE.Mesh(new THREE.BoxGeometry(.08, H * .55, .03), std('#141819', { roughness: .7 }))
+    divider.position.set(.545, H * .34, .02)
+    g.add(divider)
+    const dataPins: THREE.BufferGeometry[] = []
+    for (let i = 0; i < 7; i++) {
+      dataPins.push(placedGeometry(new THREE.BoxGeometry(.005, .006, .022), new THREE.Vector3(.585, H * .34, .075 + i * .024)))
+    }
+    mergeInto(g, dataPins, gold, true)
+    const powerPins: THREE.BufferGeometry[] = []
+    for (let i = 0; i < 15; i++) {
+      const row = i < 5 ? 0 : i < 10 ? 1 : 2
+      const col = i % 5
+      powerPins.push(placedGeometry(new THREE.BoxGeometry(.005, .006, .023), new THREE.Vector3(.585, H * .29 + row * .008, -.235 + col * .045)))
+    }
+    mergeInto(g, powerPins, gold, true)
+    const tongue = new THREE.Mesh(new THREE.BoxGeometry(.02, .004, .15), gold)
+    tongue.position.set(.56, H * .31, .145)
+    g.add(tongue)
+    const mark = new THREE.Mesh(new THREE.PlaneGeometry(.11, .05), new THREE.MeshStandardMaterial({
+      map: chipTexture('SATA', 'III · 6G'), roughness: .8, polygonOffset: true, polygonOffsetFactor: -1
+    }))
+    mark.rotation.y = -Math.PI / 2
+    mark.position.set(.506, H * .35, -.135)
+    g.add(mark)
+  })
+
+  rig('cables', [.7, .2, .58], g => {
+    const dataMat = std('#8d3830', { roughness: .82 })
+    const powerMat = std('#252927', { roughness: .85 })
     const dataCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(-.58, .11, .04),
-      new THREE.Vector3(-.86, .12, .18),
-      new THREE.Vector3(-1.16, .075, .4)
+      new THREE.Vector3(.62, H * .34, .145),
+      new THREE.Vector3(.83, H * .33, .3),
+      new THREE.Vector3(1.08, H * .2, .52)
     ])
     const powerCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(-.58, .11, -.2),
-      new THREE.Vector3(-.9, .1, -.38),
-      new THREE.Vector3(-1.2, .06, -.58)
+      new THREE.Vector3(.62, H * .36, -.135),
+      new THREE.Vector3(.84, H * .33, -.34),
+      new THREE.Vector3(1.1, H * .2, -.6)
     ])
-    const data = new THREE.Mesh(new THREE.TubeGeometry(dataCurve, 22, .022, 8), dataMat)
+    const data = new THREE.Mesh(new THREE.TubeGeometry(dataCurve, 20, .017, 8), dataMat)
     data.castShadow = true
     g.add(data)
-    const power = new THREE.Mesh(new THREE.TubeGeometry(powerCurve, 22, .026, 8), powerMat)
+    const power = new THREE.Mesh(new THREE.TubeGeometry(powerCurve, 20, .024, 8), powerMat)
     power.castShadow = true
     g.add(power)
-    const sata = rounded(.15, .08, .13, .01, std('#c4b99b', { roughness: .6 }))
-    sata.position.set(-.6, .11, .04)
-    g.add(sata)
-    const powerPlug = rounded(.15, .07, .15, .01, std('#c4b99b', { roughness: .6 }))
-    powerPlug.position.set(-.6, .11, -.2)
-    g.add(powerPlug)
-    for (let i = 0; i < 4; i++) {
-      const pin = new THREE.Mesh(new THREE.BoxGeometry(.012, .016, .05), std('#d2b071', { metalness: .8, roughness: .3 }))
-      pin.position.set(-.62, .11, -.17 + i * .022)
-      g.add(pin)
+    for (const [z, x, y] of [[.145, .635, H * .34], [-.135, .635, H * .36]] as const) {
+      const plug = rounded(.07, .07, .13, .008, std('#c4b99b', { roughness: .65 }))
+      plug.position.set(x, y, z)
+      g.add(plug)
     }
   })
 
-  rig('lid', [0, .95, 0], g => {
-    const lid = rounded(1.1, .05, .75, .03, shellMat)
-    lid.position.y = .215
+  rig('lid', [0, .92, 0], g => {
+    const lid = rounded(L, H * .34, W, .018, shellMat)
+    lid.position.y = H * .83
     lid.castShadow = lid.receiveShadow = true
     g.add(lid)
-    const stamp = rounded(.98, .008, .64, .025, std('#666c68', { metalness: .6, roughness: .36, map: brushedTexture('#737975', [4, 2]) }))
-    stamp.position.y = .243
-    g.add(stamp)
-    for (const side of [-1, 1]) {
-      if (side < 0) {
-        // Cut-out for the SATA port: the left end wall splits around the
-        // connector instead of running through it when the lid is lifted.
-        for (const zc of [-.3075, .3075]) {
-          const wallX = new THREE.Mesh(new THREE.BoxGeometry(.03, .14, .135), shellDark)
-          wallX.position.set(-.535, .17, zc)
-          wallX.castShadow = true
-          g.add(wallX)
-        }
-      } else {
-        const wallX = new THREE.Mesh(new THREE.BoxGeometry(.03, .14, .75), shellDark)
-        wallX.position.set(.535, .17, 0)
-        wallX.castShadow = true
-        g.add(wallX)
-      }
-      const wallZ = new THREE.Mesh(new THREE.BoxGeometry(1.1, .14, .03), shellDark)
-      wallZ.position.set(0, .17, side * .36)
-      g.add(wallZ)
-    }
-    const label = new THREE.Mesh(new THREE.PlaneGeometry(.74, .4), new THREE.MeshStandardMaterial({
-      map: labelTexture('#8fac93', variant === 'sata25' ? 'SSD 2,5″ · 500 GB' : 'SSD 2,5″', ['SATA III · 6 Гбіт/с', 'NAND 3D · серія LX', 'Не кидати: дані цінні']),
-      roughness: .82, polygonOffset: true, polygonOffsetFactor: -1
+    const label = new THREE.Mesh(new THREE.PlaneGeometry(.76, .44), new THREE.MeshStandardMaterial({
+      map: driveLabelTexture('#3f6b58', 'SSD 2,5″ · 500 GB', 'SATA III · 6 Гбіт/с', ['NAND 3D · серія LX', '100 × 70 × 7 мм', 'Не відкривати корпус']),
+      roughness: .82, polygonOffset: true, polygonOffsetFactor: -3
     }))
     label.rotation.x = -Math.PI / 2
-    label.position.set(-.08, .249, .02)
+    label.position.set(-.08, H + .002, .015)
     g.add(label)
-    const seal = new THREE.Mesh(new THREE.CircleGeometry(.045, 18), std('#c8a15f', { roughness: .7 }))
-    seal.rotation.x = -Math.PI / 2
-    seal.position.set(.42, .248, -.28)
-    g.add(seal)
-    for (const [x, z] of [[-.46, -.3], [.46, -.3], [-.46, .3], [.46, .3]] as const) {
-      const screw = new THREE.Mesh(new THREE.CylinderGeometry(.026, .026, .014, 12), screwMat)
-      screw.position.set(x, .247, z)
+    for (const [x, z] of [[-.43, -.3], [.43, -.3], [-.43, .3], [.43, .3]] as const) {
+      // Recessed screw well + Torx head, as on a real 2.5″ drive.
+      const well = new THREE.Mesh(new THREE.CylinderGeometry(.032, .032, .006, 16), std('#4a504c', { roughness: .6 }))
+      well.position.set(x, H * .99, z)
+      g.add(well)
+      const screw = new THREE.Mesh(new THREE.CylinderGeometry(.024, .024, .008, 12), screwMat)
+      screw.position.set(x, H * 1.015, z)
       g.add(screw)
-      const star = new THREE.Mesh(torx, std('#b8bdb8', { metalness: .8, roughness: .3 }))
-      star.scale.setScalar(.55)
+      const star = new THREE.Mesh(torx, std('#aeb4af', { metalness: .82, roughness: .28 }))
+      star.scale.setScalar(.5)
       star.rotation.x = -Math.PI / 2
-      star.position.set(x, .256, z)
+      star.position.set(x, H * 1.021, z)
       g.add(star)
     }
+    const seal = new THREE.Mesh(new THREE.CircleGeometry(.04, 18), std('#c8a15f', { roughness: .7 }))
+    seal.rotation.x = -Math.PI / 2
+    seal.position.set(.4, H * 1.003, -.26)
+    g.add(seal)
   })
 
-  rig('pcb', [0, .35, 0], g => {
-    const board = new THREE.Mesh(new THREE.BoxGeometry(.98, .022, .64), green)
-    board.position.y = .1
+  rig('pcb', [0, .34, 0], g => {
+    const board = new THREE.Mesh(new THREE.BoxGeometry(L * .94, .012, W * .89), green)
+    board.position.y = H * .56
     board.castShadow = true
     g.add(board)
-    for (let i = 0; i < 6; i++) {
-      const trace = new THREE.Mesh(new THREE.BoxGeometry(.5, .004, .008), std('#c9a45c', { metalness: .55, roughness: .4, transparent: true, opacity: .55 }))
-      trace.position.set(-.1 + (i % 2) * .1, .113, -.26 + i * .1)
+    for (let i = 0; i < 7; i++) {
+      const trace = new THREE.Mesh(new THREE.BoxGeometry(.5, .003, .006), std('#c9a45c', { metalness: .55, roughness: .4, transparent: true, opacity: .55 }))
+      trace.position.set(-.1 + (i % 2) * .08, H * .567, -.27 + i * .09)
       g.add(trace)
     }
-    for (const [x, z] of [[-.4, -.24], [.4, -.24], [-.4, .24], [.4, .24]] as const) {
-      const hole = new THREE.Mesh(new THREE.CylinderGeometry(.028, .028, .01, 14), std('#c9a45c', { metalness: .7, roughness: .35 }))
-      hole.position.set(x, .114, z)
+    for (const [x, z] of [[-.39, -.24], [.39, -.24], [-.39, .24], [.39, .24]] as const) {
+      const hole = new THREE.Mesh(new THREE.CylinderGeometry(.026, .026, .006, 14), gold)
+      hole.position.set(x, H * .567, z)
       g.add(hole)
     }
-    const pad = new THREE.Mesh(new THREE.BoxGeometry(.34, .004, .22), std('#3a4a3f', { roughness: .7 }))
-    pad.position.set(-.22, .113, 0)
-    g.add(pad)
   })
 
-  rig('nand', [0, .62, .4], g => {
+  rig('nand', [0, .58, .42], g => {
     for (const [x, z, label] of [[-.3, -.16, 'NAND'], [-.3, .16, 'NAND'], [.02, -.16, 'NAND'], [.02, .16, 'NAND']] as const) {
-      const chip = new THREE.Mesh(new RoundedBoxGeometry(.24, .05, .22, 2, .008), chipMat)
-      chip.position.set(x, .14, z)
+      const chip = new THREE.Mesh(new RoundedBoxGeometry(.23, .034, .21, 2, .006), chipMat)
+      chip.position.set(x, H * .64, z)
       chip.castShadow = true
       g.add(chip)
-      const top = new THREE.Mesh(new THREE.PlaneGeometry(.18, .15), new THREE.MeshStandardMaterial({
+      const top = new THREE.Mesh(new THREE.PlaneGeometry(.17, .14), new THREE.MeshStandardMaterial({
         map: chipTexture(label, '128G · 3D'), roughness: .7, polygonOffset: true, polygonOffsetFactor: -1
       }))
       top.rotation.x = -Math.PI / 2
-      top.position.set(x, .166, z)
+      top.position.set(x, H * .64 + .018, z)
       g.add(top)
-      const notch = new THREE.Mesh(new THREE.CylinderGeometry(.012, .012, .052, 8), std('#3a3f3a', { roughness: .7 }))
-      notch.position.set(x - .1, .14, z - .09)
-      g.add(notch)
-    }
-    for (const [x, z] of [[-.08, -.02], [-.1, .26], [.14, .3]] as const) {
-      const cap = new THREE.Mesh(new THREE.CylinderGeometry(.011, .011, .022, 8), std('#b9b2a0', { metalness: .5, roughness: .4 }))
-      cap.position.set(x, .125, z)
-      g.add(cap)
     }
   })
 
-  rig('controller', [0, .62, -.4], g => {
-    const chip = new THREE.Mesh(new RoundedBoxGeometry(.26, .055, .26, 2, .009), chipMat)
-    chip.position.set(.3, .14, 0)
+  rig('controller', [0, .58, -.42], g => {
+    const chip = new THREE.Mesh(new RoundedBoxGeometry(.26, .038, .26, 2, .007), chipMat)
+    chip.position.set(.32, H * .65, 0)
     chip.castShadow = true
     g.add(chip)
     const top = new THREE.Mesh(new THREE.PlaneGeometry(.2, .2), new THREE.MeshStandardMaterial({
       map: chipTexture('LX-500', '8 CH · SATA'), roughness: .7, polygonOffset: true, polygonOffsetFactor: -1
     }))
     top.rotation.x = -Math.PI / 2
-    top.position.set(.3, .169, 0)
+    top.position.set(.32, H * .65 + .02, 0)
     g.add(top)
-    const dot = new THREE.Mesh(new THREE.CylinderGeometry(.02, .02, .056, 10), std('#4a504a', { roughness: .5 }))
-    dot.position.set(.3, .14, -.1)
-    g.add(dot)
-    const dram = new THREE.Mesh(new THREE.BoxGeometry(.13, .035, .09), chipMat)
-    dram.position.set(.12, .13, -.24)
+    const dram = new THREE.Mesh(new THREE.BoxGeometry(.13, .025, .09), chipMat)
+    dram.position.set(.12, H * .61, -.24)
     g.add(dram)
-    const led = new THREE.Mesh(new THREE.BoxGeometry(.02, .012, .02), std('#8fd0a0', { emissive: '#7acf93', emissiveIntensity: .6 }))
-    led.position.set(.44, .17, .1)
+    const led = new THREE.Mesh(new THREE.BoxGeometry(.018, .01, .018), std('#8fd0a0', { emissive: '#7acf93', emissiveIntensity: .6 }))
+    led.position.set(.45, H * .68, .1)
     g.add(led)
     leds.push(led)
-    for (const [x, z] of [[.1, .22], [.18, .18]] as const) {
-      const cap = new THREE.Mesh(new THREE.CylinderGeometry(.012, .012, .02, 8), std('#b9b2a0', { metalness: .5, roughness: .4 }))
-      cap.position.set(x, .125, z)
-      g.add(cap)
-    }
   })
 
-  rig('connector', [-.8, .16, 0], g => {
-    const block = new THREE.Mesh(new THREE.BoxGeometry(.16, .12, .42), dark)
-    block.position.set(-.52, .11, 0)
-    block.castShadow = true
-    g.add(block)
-    const divider = new THREE.Mesh(new THREE.BoxGeometry(.17, .1, .03), std('#41463f', { metalness: .5, roughness: .45 }))
-    divider.position.set(-.52, .11, -.06)
-    g.add(divider)
-    const tongue = new THREE.Mesh(new THREE.BoxGeometry(.1, .018, .22), gold)
-    tongue.position.set(-.6, .11, .09)
-    g.add(tongue)
-    const power = new THREE.Mesh(new THREE.BoxGeometry(.1, .018, .13), gold)
-    power.position.set(-.6, .11, -.22)
-    g.add(power)
-    for (let i = 0; i < 7; i++) {
-      const contact = new THREE.Mesh(new THREE.BoxGeometry(.008, .008, .03), std('#8a6c33', { metalness: .85, roughness: .3 }))
-      contact.position.set(-.6, .121, .02 + i * .026)
-      g.add(contact)
-    }
-    const shield = new THREE.Mesh(new THREE.BoxGeometry(.17, .09, .02), std('#9aa09b', { metalness: .8, roughness: .3 }))
-    shield.position.set(-.52, .11, .215)
-    g.add(shield)
-    const label = new THREE.Mesh(new THREE.PlaneGeometry(.13, .06), new THREE.MeshStandardMaterial({ map: chipTexture('SATA', 'III · 6G'), roughness: .8 }))
-    label.rotation.y = Math.PI / 2
-    label.position.set(-.439, .115, -.06)
-    g.add(label)
-  })
-
-  // Activity LEDs on the NAND chips flicker during the speed test.
   const activity = new THREE.Group()
   for (let i = 0; i < 4; i++) {
-    const led = new THREE.Mesh(new THREE.BoxGeometry(.018, .012, .018), std('#9cd8ac', { emissive: '#7acf93', emissiveIntensity: 0 }))
-    led.position.set(-.36 + i * .1, .245, -.28)
+    const led = new THREE.Mesh(new THREE.BoxGeometry(.016, .01, .016), std('#9cd8ac', { emissive: '#7acf93', emissiveIntensity: 0 }))
+    led.position.set(-.36 + i * .1, H * .85, -.28)
     activity.add(led)
     leds.push(led)
   }
   activity.visible = false
   root.add(activity)
+
+  // Keep the SATA interface self-explanatory from the front.
+  addPlaque(root, 'SSD 2,5″ SATA', '100 × 70 × 7 мм · SATA III · NAND', '#3f6b58', .9, .62)
+  addContact(root, 1.35, 1.05, .36, 0)
 
   const sync = makeSync(rigs, order, (state, dt, clock) => {
     const run = testing(state.phase)
@@ -2127,16 +2663,48 @@ function buildSsd(variant: string, order: string[]): DeviceModel {
     void dt
   })
 
-  addContact(root, 1.3, .95, .36, 0)
-  return { root, camera: new THREE.Vector3(1.95, 1.7, 2.4), target: new THREE.Vector3(0, .15, 0), rigs, picks, sync }
+  return { root, camera: new THREE.Vector3(1.5, 1.2, 1.78), target: new THREE.Vector3(-.02, .08, .04), rigs, picks, sync }
 }
 
 /* ---------- memory: RAM modules ---------- */
 
 const ramLabel = (title: string, spec: string, accent: string) =>
   new THREE.MeshStandardMaterial({
-    map: labelTexture(accent, title, [spec, 'Серія LX · DDR', 'Не торкатися контактів']),
-    roughness: .82, polygonOffset: true, polygonOffsetFactor: -1
+    map: canvasTexture(512, 192, (ctx, w, h) => {
+      ctx.fillStyle = '#20251f'
+      ctx.fillRect(0, 0, w, h)
+      ctx.fillStyle = accent
+      ctx.fillRect(0, 0, 12, h)
+      ctx.textAlign = 'left'
+      ctx.fillStyle = '#f0ebdc'
+      const head = fitFont(ctx, title, w - 190, 56, 30, 700, '"Arial", sans-serif')
+      ctx.fillText(head.text, 30, 72)
+      ctx.fillStyle = '#c6cdc0'
+      const line = fitFont(ctx, spec, w - 190, 25, 14, 600, '"Arial", sans-serif')
+      ctx.fillText(line.text, 30, 106)
+      ctx.fillStyle = '#98a193'
+      ctx.font = '600 18px "Courier New", monospace'
+      ctx.fillText('Серія LX · DDR · 288 контактів', 30, 138)
+      ctx.fillStyle = accent
+      ctx.fillRect(30, 156, 70, 6)
+      ctx.strokeStyle = 'rgba(230,224,206,.3)'
+      ctx.lineWidth = 2
+      ctx.strokeRect(7, 7, w - 14, h - 14)
+      const barRandom = rng(191)
+      let x = 388
+      while (x < w - 24) {
+        const bar = 1 + Math.floor(barRandom() * 5)
+        if (barRandom() > .35) {
+          ctx.fillStyle = '#e6e2d6'
+          ctx.fillRect(x, 52, bar, 70)
+        }
+        x += bar + 2
+      }
+      ctx.fillStyle = '#8b9486'
+      ctx.font = '600 14px "Courier New", monospace'
+      ctx.fillText('S/N 24-09 117 0842', 388, 148)
+    }),
+    roughness: .82, polygonOffset: true, polygonOffsetFactor: -2
   })
 
 function buildRam(variant: string, order: string[]): DeviceModel {
@@ -2145,10 +2713,20 @@ function buildRam(variant: string, order: string[]): DeviceModel {
   const picks: THREE.Object3D[] = []
   const rig = shellPicks(root, rigs, picks)
 
+  /* Real DIMM: 133.35 × 31.25 mm, PCB ≈ 1.2 mm. One scene unit is 50 mm,
+   * so the module is 2.6 long × .61 high, and chips add ~.02 per side. */
+  const L = 2.6
+  const PCB_H = .54
+  const PCB_T = .024
+  const baseY = .19
   const ddr5 = variant === 'ddr5'
-  const notch = ddr5 ? .18 : -.16
-  const boardMat = std('#1d3f2e', { roughness: .58, metalness: .08, map: pcbTexture() })
-  const moduleMat = std('#18382a', { roughness: .55, metalness: .1, map: pcbTexture() })
+  // DDR4 and DDR5 keyways sit on opposite sides of the centre line.
+  const notch = ddr5 ? .34 : -.24
+  const notches: Array<[number, string]> = [[0, 'A1'], [0, 'B1']]
+  void notches
+
+  const boardMat = std('#173a2b', { roughness: .58, metalness: .08, map: pcbTexture() })
+  const moduleMat = std(ddr5 ? '#161a18' : '#173a2b', { roughness: .55, metalness: .1, map: pcbTexture() })
   const slotMat = std('#191d1a', { roughness: .62, metalness: .08 })
   const chipMat = std('#1c211d', { roughness: .5, metalness: .12 })
   const gold = std('#d0a95f', { metalness: .9, roughness: .24 })
@@ -2156,133 +2734,223 @@ function buildRam(variant: string, order: string[]): DeviceModel {
   const screwMat = std('#4b504b', { metalness: .65, roughness: .34 })
   const traceMat = std('#c7a25a', { metalness: .5, roughness: .4, transparent: true, opacity: .45 })
 
-  const board = rounded(2.8, .09, 1.55, .035, boardMat)
-  board.position.y = .045
+  const board = rounded(L + .34, .06, 1.5, .03, boardMat)
+  board.position.y = .03
   board.receiveShadow = true
   root.add(board)
-  for (const [x, z] of [[-1.24, -.66], [1.24, -.66], [-1.24, .66], [1.24, .66]] as const) {
-    const hole = new THREE.Mesh(new THREE.CylinderGeometry(.045, .045, .012, 18), gold)
-    hole.position.set(x, .096, z)
+  for (const [x, z] of [[-1.36, -.62], [1.36, -.62], [-1.36, .62], [1.36, .62]] as const) {
+    const hole = new THREE.Mesh(new THREE.CylinderGeometry(.04, .04, .01, 18), gold)
+    hole.position.set(x, .065, z)
     root.add(hole)
-    const screw = new THREE.Mesh(new THREE.CylinderGeometry(.026, .026, .014, 12), screwMat)
-    screw.position.set(x, .104, z)
+    const screw = new THREE.Mesh(new THREE.CylinderGeometry(.024, .024, .012, 12), screwMat)
+    screw.position.set(x, .072, z)
     root.add(screw)
   }
-  for (let i = 0; i < 12; i++) {
-    const trace = new THREE.Mesh(new THREE.BoxGeometry(.12 + (i % 3) * .08, .004, .012), traceMat)
-    trace.position.set(-1.0 + (i % 4) * .55, .094, -.28 + Math.floor(i / 4) * .3)
+  for (let i = 0; i < 14; i++) {
+    const trace = new THREE.Mesh(new THREE.BoxGeometry(.1 + (i % 3) * .08, .003, .01), traceMat)
+    trace.position.set(-1.15 + (i % 5) * .55, .064, -.32 + Math.floor(i / 5) * .26)
     root.add(trace)
   }
+
   const stripZ = [-.36, .36]
   stripZ.forEach((z, index) => {
-    const slot = rounded(2.22, .17, .16, .014, slotMat)
-    slot.position.set(0, .135, z)
+    const slot = rounded(2.78, .12, .15, .012, slotMat)
+    slot.position.set(0, .12, z)
     root.add(slot)
-    const key = new THREE.Mesh(new THREE.BoxGeometry(.07, .055, .17), slotMat)
-    key.position.set(notch, .205, z)
+    const channel = new THREE.Mesh(new THREE.BoxGeometry(2.56, .035, .09), std('#0c100d', { roughness: .85 }))
+    channel.position.set(0, .185, z)
+    root.add(channel)
+    const key = new THREE.Mesh(new THREE.BoxGeometry(.07, .055, .14), slotMat)
+    key.position.set(notch, .185, z)
     root.add(key)
     for (const side of [-1, 1]) {
-      const pin = new THREE.Mesh(new THREE.BoxGeometry(.9, .008, .022), gold)
-      pin.position.set(side * .55, .224, z)
+      const pin = new THREE.Mesh(new THREE.BoxGeometry(1.05, .006, .025), gold)
+      pin.position.set(side * .67, .188, z)
       root.add(pin)
     }
-    const label = new THREE.Mesh(new THREE.PlaneGeometry(.24, .11), new THREE.MeshStandardMaterial({
+    const label = new THREE.Mesh(new THREE.PlaneGeometry(.24, .1), new THREE.MeshStandardMaterial({
       map: chipTexture(index === 0 ? 'A1' : 'B1', index === 0 ? 'CHANNEL A' : 'CHANNEL B'),
       roughness: .76, polygonOffset: true, polygonOffsetFactor: -1
     }))
     label.rotation.x = -Math.PI / 2
-    label.position.set(0, .094, z + (index === 0 ? -.24 : .24))
+    label.position.set(0, .062, z + (index === 0 ? -.2 : .2))
     root.add(label)
   })
-  const dual = new THREE.Mesh(new THREE.PlaneGeometry(1.05, .15), new THREE.MeshStandardMaterial({
-    map: labelTexture('#b04a22', 'DUAL CHANNEL', ['A1 + B1 · шина ширша вдвічі']),
-    roughness: .78, polygonOffset: true, polygonOffsetFactor: -1
+
+  const dual = new THREE.Mesh(new THREE.PlaneGeometry(1.1, .14), new THREE.MeshStandardMaterial({
+    map: silkTexture('DUAL CHANNEL', 'A1 + B1 · шина ширша вдвічі', '#f0d8a8'),
+    transparent: true, roughness: .9, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2
   }))
   dual.rotation.x = -Math.PI / 2
-  dual.position.set(0, .095, .62)
+  dual.position.set(0, .064, .64)
   root.add(dual)
-  const powerLed = new THREE.Mesh(new THREE.BoxGeometry(.05, .018, .05), std('#d6b36a', {
-    emissive: '#d9a13d', emissiveIntensity: .5, roughness: .35
-  }))
-  powerLed.position.set(-1.18, .099, .56)
-  root.add(powerLed)
 
-  const moduleLabels: THREE.Mesh[] = []
-  const buildModule = (id: string, z: number) => rig(id, [0, z < 0 ? .82 : 1.02, 0], g => {
-    const pcb = rounded(1.85, .95, .045, .008, moduleMat)
-    pcb.position.set(0, .6, z)
+  const buildModule = (id: string, z: number) => rig(id, [0, 1.05, 0], g => {
+    // PCB with the key notch cut out of the contact edge.
+    const shape = new THREE.Shape()
+    shape.moveTo(-L / 2, 0)
+    shape.lineTo(notch - .036, 0)
+    shape.lineTo(notch - .036, .062)
+    shape.lineTo(notch + .036, .062)
+    shape.lineTo(notch + .036, 0)
+    shape.lineTo(L / 2, 0)
+    shape.lineTo(L / 2, PCB_H - .03)
+    shape.lineTo(L / 2 - .03, PCB_H)
+    shape.lineTo(-L / 2 + .03, PCB_H)
+    shape.lineTo(-L / 2, PCB_H - .03)
+    shape.closePath()
+    const pcb = new THREE.Mesh(new THREE.ExtrudeGeometry(shape, { depth: PCB_T, bevelEnabled: false }), moduleMat)
+    pcb.position.set(0, baseY, z - PCB_T / 2)
     pcb.castShadow = pcb.receiveShadow = true
     g.add(pcb)
-    const gap = .11
-    const leftEnd = notch - gap / 2
-    const rightStart = notch + gap / 2
-    const contacts: THREE.BufferGeometry[] = [
-      placedGeometry(new THREE.BoxGeometry(leftEnd + .925, .07, .055), new THREE.Vector3((leftEnd - .925) / 2, .145, z)),
-      placedGeometry(new THREE.BoxGeometry(.925 - rightStart, .07, .055), new THREE.Vector3((rightStart + .925) / 2, .145, z))
-    ]
+
+    // Gold contact row, interrupted by the key notch.
+    const segments: Array<[number, number]> = [[-L / 2, notch - .038], [notch + .038, L / 2]]
+    const contacts: THREE.BufferGeometry[] = []
+    for (const [x0, x1] of segments) {
+      contacts.push(placedGeometry(new THREE.BoxGeometry(x1 - x0, .072, PCB_T + .006), new THREE.Vector3((x0 + x1) / 2, baseY + .036, z)))
+    }
     mergeInto(g, contacts, gold, true)
     for (const side of [-1, 1]) {
-      const notchEdge = new THREE.Mesh(new THREE.BoxGeometry(.012, .07, .05), std('#101511', { roughness: .7 }))
-      notchEdge.position.set(notch + side * (gap / 2 + .004), .145, z)
+      const notchEdge = new THREE.Mesh(new THREE.BoxGeometry(.006, .07, PCB_T + .006), std('#0d110e', { roughness: .75 }))
+      notchEdge.position.set(notch + side * .039, baseY + .035, z)
       g.add(notchEdge)
     }
+
+    // Eight DRAM chips per side.
+    const chipGeo = new RoundedBoxGeometry(.2, .13, .014, 2, .005)
+    const chipXs = [-1.05, -.79, -.53, -.27, -.01, .25, .51, .77]
     const chips: THREE.BufferGeometry[] = []
-    const chipGeo = new RoundedBoxGeometry(.17, .14, .024, 2, .008)
-    for (let i = 0; i < 8; i++) {
-      chips.push(placedGeometry(chipGeo, new THREE.Vector3(-.77 + i * .22, .58, z + .034)))
-      if (i % 2 === (z < 0 ? 0 : 1)) chips.push(placedGeometry(chipGeo, new THREE.Vector3(-.77 + i * .22, .58, z - .034)))
+    for (const side of [-1, 1]) {
+      chipXs.forEach((x, i) => {
+        // Leave the DDR5 PMIC area on the front clear.
+        if (ddr5 && side > 0 && x > .4) return
+        chips.push(placedGeometry(chipGeo, new THREE.Vector3(x, baseY + .3, z + side * (PCB_T / 2 + .008))))
+        void i
+      })
     }
     mergeInto(g, chips, chipMat, true)
     chipGeo.dispose()
+
     if (ddr5) {
-      const pmic = new RoundedBoxGeometry(.2, .12, .03, 2, .006)
-      const pmicMesh = new THREE.Mesh(pmic, chipMat)
-      pmicMesh.position.set(.52, .26, z + .038)
-      g.add(pmicMesh)
-      for (const x of [.35, .7]) {
-        const coil = new THREE.Mesh(new THREE.BoxGeometry(.1, .075, .055), std('#4b504b', { metalness: .5, roughness: .4 }))
-        coil.position.set(x, .25, z + .04)
+      // PMIC + inductors, the most recognisable DDR5 difference up close.
+      const pmic = new THREE.Mesh(new RoundedBoxGeometry(.22, .1, .02, 2, .004), chipMat)
+      pmic.position.set(.55, baseY + .44, z + PCB_T / 2 + .012)
+      g.add(pmic)
+      for (const x of [.85, 1.05]) {
+        const coil = new THREE.Mesh(new THREE.BoxGeometry(.09, .07, .045), std('#43494a', { metalness: .5, roughness: .4 }))
+        coil.position.set(x, baseY + .3, z + PCB_T / 2 + .025)
         g.add(coil)
       }
+      // Black aluminium heat spreader across the upper half, with a label.
+      const spreader = rounded(2.34, .06, .34, .02, std('#222725', { metalness: .72, roughness: .34 }))
+      spreader.position.set(0, baseY + .5, z)
+      spreader.castShadow = true
+      g.add(spreader)
+      const label = new THREE.Mesh(new THREE.PlaneGeometry(.86, .3), ramLabel('DDR5 · 16 GB', '5600 MT/s · 1.1 В', '#b04a22'))
+      label.rotation.x = -Math.PI / 2
+      label.position.set(-.05, baseY + .532, z)
+      g.add(label)
+      const edge = new THREE.Mesh(new THREE.PlaneGeometry(.5, .07), new THREE.MeshStandardMaterial({
+        map: chipTexture('DDR5', '5600'), roughness: .8, polygonOffset: true, polygonOffsetFactor: -1
+      }))
+      edge.rotation.x = -Math.PI / 2
+      edge.position.set(-.85, baseY + .533, z)
+      g.add(edge)
+    } else {
+      const label = new THREE.Mesh(new THREE.PlaneGeometry(1.15, .38), ramLabel('DDR4 · 8 GB', '2666 MT/s · CL16 · 1.2 В', '#8a6a2f'))
+      label.position.set(-.02, baseY + .35, z + PCB_T / 2 + .0305)
+      g.add(label)
+      const sticker = new THREE.Mesh(new THREE.PlaneGeometry(.35, .12), new THREE.MeshStandardMaterial({
+        map: chipTexture('DDR4', '1.2 V'), roughness: .8, polygonOffset: true, polygonOffsetFactor: -1
+      }))
+      sticker.position.set(-.9, baseY + .4, z + PCB_T / 2 + .0312)
+      g.add(sticker)
     }
-    const label = new THREE.Mesh(new THREE.PlaneGeometry(.82, .27), ramLabel(
-      ddr5 ? 'DDR5 · 16 GB' : 'DDR4 · 8 GB',
-      ddr5 ? '5600 MT/s · 1.1 В' : '2666 MT/s · 1.2 В',
-      ddr5 ? '#b04a22' : '#8a6a2f'
-    ))
-    label.position.set(.22, .76, z + .026)
-    g.add(label)
-    moduleLabels.push(label)
-    const led = new THREE.Mesh(new THREE.BoxGeometry(.05, .018, .05), std('#e0c078', {
+
+    const led = new THREE.Mesh(new THREE.BoxGeometry(.04, .014, .04), std('#e0c078', {
       emissive: '#d9a13d', emissiveIntensity: .5, roughness: .35
     }))
-    led.position.set(-.76, .86, z + .03)
+    led.position.set(-1.16, baseY + PCB_H - .03, z + PCB_T / 2 + .01)
     g.add(led)
   })
   buildModule('dimm-a', -.36)
   buildModule('dimm-b', .36)
 
-  const buildLatch = (id: string, z: number) => rig(id, [.3, z < 0 ? .38 : .55, 0], g => {
-    const clip = rounded(.075, .34, .2, .022, latchMat)
-    clip.position.set(1.0, .34, z)
-    clip.castShadow = true
-    g.add(clip)
-    const head = rounded(.13, .075, .25, .025, latchMat)
-    head.position.set(1.0, .52, z)
-    g.add(head)
-    const tooth = new THREE.Mesh(new THREE.BoxGeometry(.055, .07, .09), latchMat)
-    tooth.position.set(.958, .21, z)
-    g.add(tooth)
+  const buildLatch = (id: string, z: number) => rig(id, [0, .36, 0], g => {
+    for (const side of [-1, 1]) {
+      const x = side * 1.4
+      const clip = rounded(.075, .3, .19, .022, latchMat)
+      clip.position.set(x, .3, z)
+      clip.castShadow = true
+      g.add(clip)
+      const head = rounded(.13, .08, .24, .025, latchMat)
+      head.position.set(x, .48, z)
+      g.add(head)
+      const tooth = new THREE.Mesh(new THREE.BoxGeometry(.055, .07, .08), latchMat)
+      tooth.position.set(x - side * .045, .19, z)
+      g.add(tooth)
+      const hinge = new THREE.Mesh(new THREE.CylinderGeometry(.03, .03, .16, 12), std('#c9c3b2', { roughness: .6 }))
+      hinge.rotation.x = Math.PI / 2
+      hinge.position.set(x, .15, z)
+      g.add(hinge)
+    }
   })
   buildLatch('latch-a', -.36)
   buildLatch('latch-b', .36)
 
+  addPlaque(
+    root,
+    ddr5 ? 'RAM DDR5' : 'RAM DDR4',
+    ddr5 ? '133,35 × 31,25 мм · ключ праворуч · PMIC' : '133,35 × 31,25 мм · ключ ліворуч · 8 ГБ',
+    ddr5 ? '#b04a22' : '#8a6a2f',
+    1.3,
+    1.02
+  )
+  addContact(root, 3.25, 1.85, .38, .02)
+
   const sync = makeSync(rigs, order, undefined, { install: true })
-  addContact(root, 3.1, 1.9, .38, .02)
-  return { root, camera: new THREE.Vector3(2.55, 2.25, 3.0), target: new THREE.Vector3(0, .42, 0), rigs, picks, sync }
+  return { root, camera: new THREE.Vector3(2.15, 1.9, 2.6), target: new THREE.Vector3(0, .42, .06), rigs, picks, sync }
 }
 
 /* ---------- memory: ROM / BIOS ---------- */
+
+const biosLabelTexture = () => canvasTexture(512, 256, (ctx, w, h) => {
+  ctx.fillStyle = '#e8e2d2'
+  ctx.fillRect(0, 0, w, h)
+  const random = rng(233)
+  for (let i = 0; i < 1200; i++) {
+    ctx.fillStyle = random() > .5 ? `rgba(255,255,255,${(random() * .08).toFixed(3)})` : `rgba(60,56,44,${(random() * .05).toFixed(3)})`
+    ctx.fillRect(random() * w, random() * h, 1, 1)
+  }
+  ctx.fillStyle = '#2f5b45'
+  ctx.fillRect(0, 0, w, 16)
+  ctx.textAlign = 'left'
+  ctx.fillStyle = '#232a24'
+  ctx.font = '700 118px "Arial", sans-serif'
+  ctx.fillText('BIOS', 30, 124)
+  ctx.fillStyle = '#3d4a3f'
+  ctx.font = '600 27px "Arial", sans-serif'
+  ctx.fillText('UEFI · 16 MB', 32, 168)
+  ctx.font = '600 24px "Courier New", monospace'
+  ctx.fillStyle = '#5a6559'
+  ctx.fillText('DIP-8 · 8 ніжок · 3.3 V', 32, 204)
+  ctx.fillStyle = '#2f5b45'
+  ctx.fillRect(32, 230, 84, 7)
+  ctx.strokeStyle = '#b6aa93'
+  ctx.lineWidth = 3
+  ctx.strokeRect(6, 6, w - 12, h - 12)
+  const barRandom = rng(239)
+  let x = 360
+  while (x < w - 24) {
+    const bar = 1 + Math.floor(barRandom() * 5)
+    if (barRandom() > .36) {
+      ctx.fillStyle = '#333a32'
+      ctx.fillRect(x, 182, bar, 52)
+    }
+    x += bar + 2
+  }
+})
 
 function buildRom(order: string[]): DeviceModel {
   const root = new THREE.Group()
@@ -2290,6 +2958,9 @@ function buildRom(order: string[]): DeviceModel {
   const picks: THREE.Object3D[] = []
   const rig = shellPicks(root, rigs, picks)
 
+  /* A DIP-8 BIOS chip on a small motherboard fragment. One scene unit is
+   * 25 mm, so the chip body is ≈ 9 × 6 mm (.37 × .25) and stands .16 high.
+   * Eight legs go into an eight-pin socket with pin-1 marks. */
   const boardMat = std('#1d4230', { roughness: .56, metalness: .08, map: pcbTexture() })
   const socketMat = std('#1a1e1b', { roughness: .6, metalness: .08 })
   const chipMat = std('#20241f', { roughness: .5, metalness: .1 })
@@ -2297,133 +2968,159 @@ function buildRom(order: string[]): DeviceModel {
   const gold = std('#d0a95f', { metalness: .9, roughness: .25 })
   const blue = std('#2f5b7c', { roughness: .55, metalness: .08 })
   const greenLed = std('#7fc693', { emissive: '#6fbf87', emissiveIntensity: .5, roughness: .4 })
+  const legMat = std('#c9cec9', { metalness: .85, roughness: .28 })
 
-  const board = rounded(2.1, .085, 1.25, .03, boardMat)
-  board.position.y = .0425
+  const board = rounded(1.9, .07, 1.1, .026, boardMat)
+  board.position.y = .035
   board.receiveShadow = true
   root.add(board)
-  for (const [x, z] of [[-.92, -.5], [.92, -.5], [-.92, .5], [.92, .5]] as const) {
-    const hole = new THREE.Mesh(new THREE.CylinderGeometry(.04, .04, .012, 16), gold)
-    hole.position.set(x, .09, z)
+  for (const [x, z] of [[-.82, -.42], [.82, -.42], [-.82, .42], [.82, .42]] as const) {
+    const hole = new THREE.Mesh(new THREE.CylinderGeometry(.035, .035, .01, 16), gold)
+    hole.position.set(x, .072, z)
     root.add(hole)
+    const screw = new THREE.Mesh(new THREE.CylinderGeometry(.022, .022, .012, 12), std('#4b504b', { metalness: .65, roughness: .34 }))
+    screw.position.set(x, .078, z)
+    root.add(screw)
   }
-  const socket = rounded(.44, .08, .44, .02, socketMat)
-  socket.position.set(0, .105, 0)
+
+  // Silkscreen outline and labels make the socket read as BIOS on a board.
+  for (const [w, d, x, z] of [[.56, .02, 0, -.24], [.56, .02, 0, .24], [.02, .5, -.28, 0], [.02, .5, .28, 0]] as const) {
+    const line = new THREE.Mesh(new THREE.BoxGeometry(w, .003, d), std('#d8dfc4', { roughness: .8 }))
+    line.position.set(x, .0715, z)
+    root.add(line)
+  }
+  const silk = new THREE.Mesh(new THREE.PlaneGeometry(.56, .105), new THREE.MeshStandardMaterial({
+    map: silkTexture('BIOS / UEFI', 'флеш-пам’ять запуску · 16 МБ'),
+    transparent: true, roughness: .9, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2
+  }))
+  silk.rotation.x = -Math.PI / 2
+  silk.position.set(.56, .0718, -.31)
+  root.add(silk)
+  const arrow = new THREE.Mesh(new THREE.ConeGeometry(.045, .09, 4), std('#d8dfc4', { roughness: .8 }))
+  arrow.rotation.x = -Math.PI / 2
+  arrow.rotation.z = Math.PI / 4
+  arrow.position.set(-.33, .073, -.2)
+  root.add(arrow)
+
+  // Eight-pin socket: plastic base, two rows of four contacts, pin-1 notch.
+  const socket = rounded(.5, .07, .34, .014, socketMat)
+  socket.position.set(0, .1, 0)
   root.add(socket)
   for (const side of [-1, 1]) {
-    const wall = new THREE.Mesh(new THREE.BoxGeometry(.46, .04, .03), socketMat)
-    wall.position.set(0, .12, side * .225)
-    root.add(wall)
-    const wallX = new THREE.Mesh(new THREE.BoxGeometry(.03, .04, .44), socketMat)
-    wallX.position.set(side * .225, .12, 0)
-    root.add(wallX)
-  }
-  const socketNotch = new THREE.Mesh(new THREE.BoxGeometry(.09, .03, .03), std('#d8d2c0', { roughness: .7 }))
-  socketNotch.position.set(-.27, .115, 0)
-  root.add(socketNotch)
-  for (let i = 0; i < 8; i++) {
-    const pin = new THREE.Mesh(new THREE.BoxGeometry(.018, .012, .07), gold)
-    pin.position.set(-.19 + i * .055, .148, .225)
-    root.add(pin)
-  }
-  const holder = new THREE.Mesh(new THREE.CylinderGeometry(.185, .185, .025, 28), socketMat)
-  holder.position.set(.7, .1, .2)
-  root.add(holder)
-  const holderRing = new THREE.Mesh(new THREE.TorusGeometry(.17, .014, 8, 28), metal)
-  holderRing.rotation.x = Math.PI / 2
-  holderRing.position.set(.7, .12, .2)
-  root.add(holderRing)
-  const pcie = rounded(1.0, .06, .09, .01, socketMat)
-  pcie.position.set(0, .1, -.44)
-  root.add(pcie)
-  const pcieSlot = new THREE.Mesh(new THREE.BoxGeometry(.92, .012, .03), std('#0d1210', { roughness: .8 }))
-  pcieSlot.position.set(0, .135, -.44)
-  root.add(pcieSlot)
-  for (let i = 0; i < 2; i++) {
-    const sata = new THREE.Mesh(new THREE.BoxGeometry(.22, .085, .16), std('#1a1e1b', { roughness: .6 }))
-    sata.position.set(.55 + i * .26, .09, .42)
-    root.add(sata)
-    for (let j = 0; j < 5; j++) {
-      const pin = new THREE.Mesh(new THREE.BoxGeometry(.014, .012, .045), gold)
-      pin.position.set(.47 + i * .26 + j * .025, .105, .42)
-      root.add(pin)
+    for (let i = 0; i < 4; i++) {
+      const hole = new THREE.Mesh(new THREE.BoxGeometry(.032, .012, .045), std('#0a0d0b', { roughness: .9 }))
+      hole.position.set(-.15 + i * .1, .137, side * .105)
+      root.add(hole)
+      const contact = new THREE.Mesh(new THREE.BoxGeometry(.05, .008, .012), gold)
+      contact.position.set(-.15 + i * .1, .139, side * .125)
+      root.add(contact)
     }
   }
-  for (let i = 0; i < 3; i++) {
-    const pin = new THREE.Mesh(new THREE.CylinderGeometry(.012, .012, .05, 8), gold)
-    pin.position.set(-.72 + i * .05, .12, .32)
-    root.add(pin)
-  }
-  const jumper = new THREE.Mesh(new THREE.BoxGeometry(.08, .045, .05), blue)
-  jumper.position.set(-.72, .145, .32)
-  root.add(jumper)
-  const label = new THREE.Mesh(new THREE.PlaneGeometry(.72, .2), new THREE.MeshStandardMaterial({
-    map: labelTexture('#8fac93', 'BIOS / UEFI', ['Флеш-пам’ять запуску · 16 МБ', 'CMOS: час і налаштування']),
-    roughness: .8, polygonOffset: true, polygonOffsetFactor: -1
-  }))
-  label.rotation.x = -Math.PI / 2
-  label.position.set(-.42, .09, -.22)
-  root.add(label)
+  const pinOne = new THREE.Mesh(new THREE.CylinderGeometry(.022, .022, .012, 12), std('#d8dfc4', { roughness: .7 }))
+  pinOne.position.set(-.21, .14, -.14)
+  root.add(pinOne)
+
+  // CMOS battery in a proper holder.
+  const holder = new THREE.Mesh(new THREE.CylinderGeometry(.185, .185, .028, 32), socketMat)
+  holder.position.set(.55, .085, .3)
+  root.add(holder)
+  const holderRing = new THREE.Mesh(new THREE.TorusGeometry(.168, .015, 8, 32), metal)
+  holderRing.rotation.x = Math.PI / 2
+  holderRing.position.set(.55, .102, .3)
+  root.add(holderRing)
   const cmosLabel = new THREE.Mesh(new THREE.PlaneGeometry(.3, .12), new THREE.MeshStandardMaterial({
-    map: chipTexture('CMOS', 'CR2032'), roughness: .8, polygonOffset: true, polygonOffsetFactor: -1
+    map: chipTexture('CMOS', 'CR2032 · 3V'), roughness: .8, polygonOffset: true, polygonOffsetFactor: -1
   }))
   cmosLabel.rotation.x = -Math.PI / 2
-  cmosLabel.position.set(.7, .09, -.08)
+  cmosLabel.position.set(.55, .074, .1)
   root.add(cmosLabel)
-  const led = new THREE.Mesh(new THREE.BoxGeometry(.05, .018, .05), greenLed)
-  led.position.set(-.9, .09, .32)
+
+  // Clear-CMOS jumper and a power LED.
+  for (let i = 0; i < 3; i++) {
+    const pin = new THREE.Mesh(new THREE.CylinderGeometry(.011, .011, .05, 8), gold)
+    pin.position.set(-.62 + i * .05, .075, .34)
+    root.add(pin)
+  }
+  const jumper = new THREE.Mesh(new THREE.BoxGeometry(.075, .04, .045), blue)
+  jumper.position.set(-.62, .098, .34)
+  root.add(jumper)
+  const led = new THREE.Mesh(new THREE.BoxGeometry(.045, .016, .045), greenLed)
+  led.position.set(-.8, .062, .34)
   root.add(led)
 
-  rig('clip', [0, .72, 0], g => {
-    const bar = rounded(.38, .026, .06, .01, metal)
-    bar.position.set(0, .238, 0)
-    bar.castShadow = true
-    g.add(bar)
+  // Two spring clips press the package ends without covering the label.
+  rig('clip', [0, .55, 0], g => {
     for (const side of [-1, 1]) {
-      const leg = new THREE.Mesh(new THREE.BoxGeometry(.05, .09, .025), metal)
-      leg.position.set(side * .17, .205, .0)
-      g.add(leg)
-      const foot = new THREE.Mesh(new THREE.BoxGeometry(.07, .025, .12), metal)
-      foot.position.set(side * .17, .17, .0)
-      g.add(foot)
+      const x = side * .21
+      const top = new THREE.Mesh(new THREE.BoxGeometry(.04, .014, .34), metal)
+      top.position.set(x, .292, 0)
+      top.castShadow = true
+      g.add(top)
+      for (const z of [-1, 1]) {
+        const arm = new THREE.Mesh(new THREE.BoxGeometry(.032, .11, .018), metal)
+        arm.position.set(x, .24, z * .16)
+        g.add(arm)
+        const foot = new THREE.Mesh(new THREE.BoxGeometry(.055, .018, .04), metal)
+        foot.position.set(x, .19, z * .175)
+        g.add(foot)
+      }
     }
   })
 
-  rig('bios', [0, .62, 0], g => {
-    const chip = rounded(.32, .075, .32, .012, chipMat)
-    chip.position.set(0, .17, 0)
-    chip.castShadow = true
-    g.add(chip)
-    const top = new THREE.Mesh(new THREE.PlaneGeometry(.27, .27), new THREE.MeshStandardMaterial({
-      map: chipTexture('BIOS', 'UEFI · 16 MB'), roughness: .7, polygonOffset: true, polygonOffsetFactor: -1
+  rig('bios', [0, .42, 0], g => {
+    const body = new THREE.Mesh(new RoundedBoxGeometry(.37, .15, .25, 2, .012), chipMat)
+    body.position.set(0, .205, 0)
+    body.castShadow = true
+    g.add(body)
+    // Pin-1 notch and dot, the classic DIP orientation marks.
+    const notch = new THREE.Mesh(new THREE.BoxGeometry(.055, .03, .006), std('#0c0f0d', { roughness: .9 }))
+    notch.position.set(-.13, .24, -.126)
+    g.add(notch)
+    const dot = new THREE.Mesh(new THREE.CylinderGeometry(.016, .016, .01, 12), std('#cfc9b6', { roughness: .5 }))
+    dot.position.set(-.14, .283, .07)
+    g.add(dot)
+    const top = new THREE.Mesh(new THREE.PlaneGeometry(.31, .2), new THREE.MeshStandardMaterial({
+      map: biosLabelTexture(),
+      roughness: .78, polygonOffset: true, polygonOffsetFactor: -3
     }))
     top.rotation.x = -Math.PI / 2
-    top.position.set(0, .209, 0)
+    top.position.set(.01, .2845, 0)
     g.add(top)
-    const dot = new THREE.Mesh(new THREE.CylinderGeometry(.018, .018, .012, 12), std('#c8c2b0', { roughness: .5 }))
-    dot.position.set(-.11, .211, -.11)
-    g.add(dot)
+    // Eight gull-wing legs: four per long side, bent outward into the socket.
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < 4; i++) {
+        const x = -.15 + i * .1
+        const z = side * .125
+        const upper = new THREE.Mesh(new THREE.BoxGeometry(.012, .05, .012), legMat)
+        upper.position.set(x, .15, z)
+        g.add(upper)
+        const foot = new THREE.Mesh(new THREE.BoxGeometry(.012, .01, .04), legMat)
+        foot.position.set(x, .126, side * .145)
+        g.add(foot)
+      }
+    }
   })
 
-  rig('battery', [.42, .5, .42], g => {
-    const cell = new THREE.Mesh(new THREE.CylinderGeometry(.16, .16, .045, 32), std('#c9cdc7', { metalness: .82, roughness: .28 }))
-    cell.position.set(.7, .14, .2)
+  rig('battery', [.3, .28, .28], g => {
+    const cell = new THREE.Mesh(new THREE.CylinderGeometry(.155, .155, .04, 32), std('#c9cdc7', { metalness: .82, roughness: .28 }))
+    cell.position.set(.55, .125, .3)
     cell.castShadow = true
     g.add(cell)
-    const face = new THREE.Mesh(new THREE.CylinderGeometry(.155, .155, .003, 32), std('#8d938c', { metalness: .6, roughness: .4 }))
-    face.position.set(.7, .164, .2)
+    const face = new THREE.Mesh(new THREE.CylinderGeometry(.15, .15, .003, 32), std('#8d938c', { metalness: .6, roughness: .4 }))
+    face.position.set(.55, .147, .3)
     g.add(face)
     const mark = new THREE.Mesh(new THREE.PlaneGeometry(.16, .08), new THREE.MeshStandardMaterial({
       map: chipTexture('CR2032', '3V'), roughness: .8
     }))
     mark.rotation.x = -Math.PI / 2
-    mark.position.set(.7, .167, .2)
+    mark.position.set(.55, .15, .3)
     g.add(mark)
   })
 
-  const sync = makeSync(rigs, order)
-  addContact(root, 2.3, 1.5, .36, .02)
-  return { root, camera: new THREE.Vector3(2.05, 2.0, 2.35), target: new THREE.Vector3(0, .16, 0), rigs, picks, sync }
+  addPlaque(root, 'ROM BIOS · DIP-8', '8 ніжок у сокеті · CMOS-батарея', '#8fac93', 1.12, .66)
+  addContact(root, 2.1, 1.3, .36, .02)
+
+  return { root, camera: new THREE.Vector3(1.18, 1.06, 1.42), target: new THREE.Vector3(0, .15, .02), rigs, picks, sync: makeSync(rigs, order) }
 }
 
 /* ---------- memory: cache levels ---------- */
@@ -2511,136 +3208,173 @@ function buildCache(order: string[]): DeviceModel {
 
 /* ---------- memory: USB flash drive ---------- */
 
+/* USB-A flash drive. Real proportions: 12 × 5 × 55 mm body plus a 12 mm
+ * metal plug; 1 scene unit = 40 mm. The old model was a 94 × 10 × 26 mm
+ * "brick", so the new shell is long, thin and recognisable. */
 function buildUsb(order: string[]): DeviceModel {
   const root = new THREE.Group()
   const rigs = new Map<string, PartRig>()
   const picks: THREE.Object3D[] = []
   const rig = shellPicks(root, rigs, picks)
 
-  const shellMat = std('#3a4a55', { roughness: .48, metalness: .32, map: brushedTexture('#4a5a66', [4, 1]) })
-  const shellDark = std('#2a353d', { roughness: .55, metalness: .25 })
+  /* Real USB-A flash drive: body ≈ 40 × 12 × 6 mm, connector 12 mm long.
+   * One scene unit is 40 mm, so the body is 1.0 × .30 × .16 and the metal
+   * plug is .30 (.12 wide) at the front. The cap sits on the tail so the
+   * connector stays visible in the assembled view. */
+  const shellMat = std('#24384a', { roughness: .42, metalness: .18, map: brushedTexture('#2d4458', [5, 1]) })
+  const shellDark = std('#17242f', { roughness: .52, metalness: .2 })
   const boardMat = std('#1e4a34', { roughness: .55, metalness: .08, map: pcbTexture() })
   const chipMat = std('#1c201c', { roughness: .5, metalness: .12 })
   const metal = std('#bcc1bc', { metalness: .92, roughness: .2 })
   const gold = std('#d0a95f', { metalness: .9, roughness: .24 })
-  const plastic = std('#20251f', { roughness: .65 })
+  const plastic = std('#2c5f9e', { roughness: .55 })
+  const capMat = physical('#b6482f', .46, .06, .35)
+  const capDark = std('#8d3424', { roughness: .55 })
   const ledMat = std('#8fd0a0', { emissive: '#7acf93', emissiveIntensity: .55, roughness: .4 })
 
-  const base = rounded(2.7, .06, 1.2, .03, std('#2c322d', { roughness: .7, metalness: .15 }))
-  base.position.y = .03
-  base.receiveShadow = true
-  root.add(base)
-  const portBody = rounded(.38, .3, .38, .035, metal)
-  portBody.position.set(1.05, .2, 0)
-  portBody.castShadow = portBody.receiveShadow = true
-  root.add(portBody)
-  const portMouth = new THREE.Mesh(new THREE.BoxGeometry(.05, .19, .27), std('#0e1311', { roughness: .8 }))
-  portMouth.position.set(.86, .2, 0)
-  root.add(portMouth)
-  const tongue = new THREE.Mesh(new THREE.BoxGeometry(.11, .035, .22), plastic)
-  tongue.position.set(.81, .2, 0)
-  root.add(tongue)
-  for (let i = 0; i < 4; i++) {
-    const pin = new THREE.Mesh(new THREE.BoxGeometry(.06, .006, .025), gold)
-    pin.position.set(.8, .22, -.075 + i * .05)
-    root.add(pin)
-  }
-  const portLed = new THREE.Mesh(new THREE.BoxGeometry(.04, .016, .04), ledMat)
-  portLed.position.set(1.05, .355, .12)
-  root.add(portLed)
-  const portLabel = new THREE.Mesh(new THREE.PlaneGeometry(.28, .1), new THREE.MeshStandardMaterial({
-    map: chipTexture('USB 3.0', 'HOST PORT'), roughness: .8, polygonOffset: true, polygonOffsetFactor: -1
-  }))
-  portLabel.rotation.x = -Math.PI / 2
-  portLabel.position.set(1.05, .062, .35)
-  root.add(portLabel)
-
-  const bottom = rounded(1.32, .14, .36, .05, shellMat)
-  bottom.position.set(-.2, .16, 0)
+  // Lower half of the plastic body stays on the desk during teardown.
+  const bottom = rounded(1.0, .07, .30, .03, shellDark)
+  bottom.position.set(-.45, .055, 0)
   bottom.castShadow = bottom.receiveShadow = true
   root.add(bottom)
-  const bottomSeam = new THREE.Mesh(new THREE.BoxGeometry(1.3, .012, .37), shellDark)
-  bottomSeam.position.set(-.2, .232, 0)
-  root.add(bottomSeam)
+  const seam = new THREE.Mesh(new THREE.BoxGeometry(.99, .007, .305), std('#0d151b', { roughness: .7 }))
+  seam.position.set(-.45, .091, 0)
+  root.add(seam)
 
-  rig('shell', [0, .62, 0], g => {
-    const lid = rounded(1.34, .04, .38, .05, shellMat)
-    lid.position.set(-.2, .315, 0)
+  rig('shell', [0, .62, -.04], g => {
+    const lid = rounded(1.0, .07, .30, .03, shellMat)
+    lid.position.set(-.45, .145, 0)
     lid.castShadow = true
     g.add(lid)
-    const label = new THREE.Mesh(new THREE.PlaneGeometry(.62, .16), new THREE.MeshStandardMaterial({
-      map: labelTexture('#c8a15f', 'LX 64 GB', ['USB 3.0 · 5 Гбіт/с', 'NAND · контролер всередині']),
-      roughness: .8, polygonOffset: true, polygonOffsetFactor: -1
+    // A wide printed strip runs along the top, like a real brand label.
+    const label = new THREE.Mesh(new THREE.PlaneGeometry(.52, .115), new THREE.MeshStandardMaterial({
+      map: stripTexture('#c8a15f', 'LX 64 GB', 'USB 3.0 · 5 Гбіт/с'),
+      roughness: .82, polygonOffset: true, polygonOffsetFactor: -2
     }))
     label.rotation.x = -Math.PI / 2
-    label.position.set(-.36, .336, 0)
+    label.position.set(-.5, .1845, 0)
     g.add(label)
-    const loop = new THREE.Mesh(new THREE.TorusGeometry(.055, .012, 8, 20), metal)
+    // Detachable cap parked on the tail with its lanyard loop.
+    const cap = rounded(.24, .18, .34, .05, capMat)
+    cap.position.set(-1.07, .10, 0)
+    cap.castShadow = true
+    g.add(cap)
+    const rim = new THREE.Mesh(new THREE.BoxGeometry(.02, .13, .285), capDark)
+    rim.position.set(-.955, .10, 0)
+    g.add(rim)
+    const clip = new THREE.Mesh(new THREE.BoxGeometry(.05, .03, .09), capDark)
+    clip.position.set(-1.02, .185, .06)
+    g.add(clip)
+    const loop = new THREE.Mesh(new THREE.TorusGeometry(.045, .009, 8, 18), metal)
     loop.rotation.y = Math.PI / 2
-    loop.position.set(-.87, .3, 0)
+    loop.position.set(-1.19, .09, .13)
     g.add(loop)
   })
 
   rig('pcb', [0, .42, 0], g => {
-    const board = new THREE.Mesh(new THREE.BoxGeometry(1.12, .022, .3), boardMat)
-    board.position.set(-.26, .247, 0)
+    const board = new THREE.Mesh(new THREE.BoxGeometry(1.02, .012, .22), boardMat)
+    board.position.set(-.43, .10, 0)
     board.castShadow = true
     g.add(board)
-    const plug = new THREE.Mesh(new THREE.BoxGeometry(.3, .13, .27), metal)
-    plug.position.set(.46, .247, 0)
+    // USB-A plug: 12 × 12 mm metal shell with the classic two square holes.
+    const plug = new THREE.Mesh(new THREE.BoxGeometry(.30, .10, .26), metal)
+    plug.position.set(.20, .105, 0)
+    plug.castShadow = true
     g.add(plug)
-    const plugFace = new THREE.Mesh(new THREE.BoxGeometry(.02, .1, .22), plastic)
-    plugFace.position.set(.61, .247, 0)
+    const plugFace = new THREE.Mesh(new THREE.BoxGeometry(.012, .075, .22), plastic)
+    plugFace.position.set(.352, .105, 0)
     g.add(plugFace)
+    for (const z of [-.062, .062]) {
+      const hole = new THREE.Mesh(new THREE.BoxGeometry(.032, .005, .03), std('#111714', { roughness: .8 }))
+      hole.position.set(.17, .157, z)
+      g.add(hole)
+    }
     for (let i = 0; i < 4; i++) {
-      const contact = new THREE.Mesh(new THREE.BoxGeometry(.2, .008, .022), gold)
-      contact.position.set(.47, .316, -.075 + i * .05)
+      const contact = new THREE.Mesh(new THREE.BoxGeometry(.006, .014, .028), gold)
+      contact.position.set(.359, .09, -.06 + i * .04)
       g.add(contact)
     }
-    const led = new THREE.Mesh(new THREE.BoxGeometry(.035, .014, .035), ledMat)
-    led.position.set(-.06, .262, .12)
+    const led = new THREE.Mesh(new THREE.BoxGeometry(.025, .009, .025), ledMat)
+    led.position.set(-.06, .112, .08)
     g.add(led)
-    for (const [x, z] of [[-.72, .1], [-.55, -.1], [-.2, .12]] as const) {
-      const cap = new THREE.Mesh(new THREE.CylinderGeometry(.014, .014, .025, 8), std('#b9b2a0', { metalness: .5, roughness: .4 }))
-      cap.position.set(x, .263, z)
-      g.add(cap)
-    }
   })
 
-  rig('nand', [0, .84, .28], g => {
-    const chip = new RoundedBoxGeometry(.22, .035, .18, 2, .006)
+  rig('nand', [0, .84, .24], g => {
+    const chip = new RoundedBoxGeometry(.20, .026, .15, 2, .005)
     const mesh = new THREE.Mesh(chip, chipMat)
-    mesh.position.set(-.55, .272, 0)
+    mesh.position.set(-.70, .119, 0)
     mesh.castShadow = true
     g.add(mesh)
-    const top = new THREE.Mesh(new THREE.PlaneGeometry(.17, .13), new THREE.MeshStandardMaterial({
+    const top = new THREE.Mesh(new THREE.PlaneGeometry(.16, .11), new THREE.MeshStandardMaterial({
       map: chipTexture('NAND', '64 GB · MLC'), roughness: .7, polygonOffset: true, polygonOffsetFactor: -1
     }))
     top.rotation.x = -Math.PI / 2
-    top.position.set(-.55, .291, 0)
+    top.position.set(-.70, .1335, 0)
     g.add(top)
   })
 
-  rig('controller', [0, .84, -.24], g => {
-    const chip = new RoundedBoxGeometry(.17, .035, .17, 2, .006)
+  rig('controller', [0, .84, -.22], g => {
+    const chip = new RoundedBoxGeometry(.13, .024, .13, 2, .005)
     const mesh = new THREE.Mesh(chip, chipMat)
-    mesh.position.set(-.24, .272, 0)
+    mesh.position.set(-.38, .118, 0)
     mesh.castShadow = true
     g.add(mesh)
-    const top = new THREE.Mesh(new THREE.PlaneGeometry(.13, .13), new THREE.MeshStandardMaterial({
+    const top = new THREE.Mesh(new THREE.PlaneGeometry(.1, .1), new THREE.MeshStandardMaterial({
       map: chipTexture('LX-30', 'USB 3.0'), roughness: .7, polygonOffset: true, polygonOffsetFactor: -1
     }))
     top.rotation.x = -Math.PI / 2
-    top.position.set(-.24, .291, 0)
+    top.position.set(-.38, .1315, 0)
     g.add(top)
   })
 
-  const sync = makeSync(rigs, order)
-  addContact(root, 2.9, 1.45, .34, 0)
-  return { root, camera: new THREE.Vector3(2.2, 1.8, 2.25), target: new THREE.Vector3(.25, .2, 0), rigs, picks, sync }
-}
+  addPlaque(root, 'USB-флешка · USB-A', '40 × 12 × 6 мм · ковпачок на хвості', '#4d81b0', .92, .66)
 
+  const sync = makeSync(rigs, order)
+  addContact(root, 1.5, .86, .28, -.1)
+  return {
+    root,
+    camera: new THREE.Vector3(1.05, .86, 1.42),
+    target: new THREE.Vector3(-.18, .10, .02),
+    rigs, picks, sync
+  }
+}
 /* ---------- memory: microSD card ---------- */
+
+const microSdLabel = () => canvasTexture(512, 320, (ctx, w, h) => {
+  ctx.fillStyle = '#1d3d59'
+  ctx.fillRect(0, 0, w, h)
+  const random = rng(211)
+  for (let i = 0; i < 1400; i++) {
+    ctx.fillStyle = random() > .5 ? `rgba(255,255,255,${(random() * .06).toFixed(3)})` : `rgba(0,0,0,${(random() * .1).toFixed(3)})`
+    ctx.fillRect(random() * w, random() * h, 1, 1)
+  }
+  ctx.strokeStyle = '#d8e2e8'
+  ctx.lineWidth = 6
+  ctx.strokeRect(10, 10, w - 20, h - 20)
+  // White notch marking the contact side.
+  ctx.fillStyle = '#eef3f5'
+  ctx.beginPath()
+  ctx.moveTo(w - 78, 24)
+  ctx.quadraticCurveTo(w - 24, 24, w - 24, 78)
+  ctx.lineTo(w - 24, 120)
+  ctx.quadraticCurveTo(w - 90, 96, w - 78, 24)
+  ctx.fill()
+  ctx.fillStyle = '#f3f7f9'
+  ctx.font = '700 58px "Arial", sans-serif'
+  ctx.textAlign = 'left'
+  ctx.fillText('microSDHC', 34, 92)
+  ctx.font = '700 70px "Arial", sans-serif'
+  ctx.fillStyle = '#ffd98a'
+  ctx.fillText('64 GB', 34, 180)
+  ctx.fillStyle = '#dce8ee'
+  ctx.font = '600 27px "Arial", sans-serif'
+  ctx.fillText('Class 10 · U1 · A1', 34, 232)
+  ctx.font = '600 22px "Courier New", monospace'
+  ctx.fillStyle = '#a8c4d6'
+  ctx.fillText('15 × 11 × 1 мм · NAND', 34, 274)
+  ctx.fillStyle = '#ffd98a'
+  ctx.fillRect(34, 290, 90, 6)
+})
 
 function buildMicroSd(order: string[]): DeviceModel {
   const root = new THREE.Group()
@@ -2648,21 +3382,28 @@ function buildMicroSd(order: string[]): DeviceModel {
   const picks: THREE.Object3D[] = []
   const rig = shellPicks(root, rigs, picks)
 
-  const bodyMat = std('#262b31', { roughness: .52, metalness: .12 })
+  /* Real microSD: 15 × 11 × 1 mm. One scene unit is exactly 15 mm, so the
+   * card is 1.0 long, 11/15 = .733 wide and 1/15 = .067 thick. The 0–15 mm
+   * ruler in front of it uses the same scale. */
+  const L = 1
+  const W = 11 / 15
+  const T = 1 / 15
+
+  const bodyMat = std('#262b31', { roughness: .48, metalness: .16 })
   const boardMat = std('#1e4a34', { roughness: .55, metalness: .08, map: pcbTexture() })
   const chipMat = std('#1c201c', { roughness: .5, metalness: .12 })
-  const gold = std('#d0a95f', { metalness: .9, roughness: .24 })
+  const gold = std('#d8b366', { metalness: .92, roughness: .2 })
   const labelMat = new THREE.MeshStandardMaterial({
-    map: labelTexture('#c8a15f', 'microSD · 64 GB', ['Class 10 · U1 · A1', 'Енергонезалежна NAND']),
-    roughness: .8, polygonOffset: true, polygonOffsetFactor: -1
+    map: microSdLabel(), roughness: .78, polygonOffset: true, polygonOffsetFactor: -3
   })
 
+  // Rounded card outline with the characteristic 45° chamfer on one corner.
   const shape = new THREE.Shape()
-  shape.moveTo(-.5, -.34)
-  shape.lineTo(.38, -.34)
-  shape.lineTo(.5, -.22)
-  shape.lineTo(.5, .34)
-  shape.lineTo(-.5, .34)
+  shape.moveTo(-L / 2, -W / 2)
+  shape.lineTo(L / 2 - .13, -W / 2)
+  shape.lineTo(L / 2, -W / 2 + .13)
+  shape.lineTo(L / 2, W / 2)
+  shape.lineTo(-L / 2, W / 2)
   shape.closePath()
   const slab = (depth: number, material: THREE.Material) => {
     const geometry = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false, curveSegments: 2 })
@@ -2672,79 +3413,89 @@ function buildMicroSd(order: string[]): DeviceModel {
     return mesh
   }
 
-  const tray = rounded(1.7, .04, 1.3, .04, std('#2c322d', { roughness: .7, metalness: .15 }))
-  tray.position.y = .02
-  tray.receiveShadow = true
-  root.add(tray)
-  const bottom = slab(.03, bodyMat)
-  bottom.position.y = .04
+  // Bottom shell: 0.33 mm moulded plastic with a slight lip.
+  const bottom = slab(T * .33, bodyMat)
+  bottom.position.y = T * .33
   root.add(bottom)
-  for (let i = 0; i < 8; i++) {
-    const contact = new THREE.Mesh(new THREE.BoxGeometry(.055, .008, .09), gold)
-    contact.position.set(-.32 + i * .092, .075, -.25)
-    root.add(contact)
-  }
-  const reader = rounded(.34, .2, .5, .02, std('#22272b', { roughness: .6, metalness: .15 }))
-  reader.position.set(.86, .13, 0)
-  root.add(reader)
-  const readerSlot = new THREE.Mesh(new THREE.BoxGeometry(.05, .02, .4), std('#0d1210', { roughness: .8 }))
-  readerSlot.position.set(.69, .14, 0)
-  root.add(readerSlot)
 
-  rig('shell', [0, .52, 0], g => {
-    const top = slab(.028, bodyMat)
-    top.position.y = .108
-    g.add(top)
-    const label = new THREE.Mesh(new THREE.PlaneGeometry(.66, .4), labelMat)
-    label.rotation.x = -Math.PI / 2
-    label.position.set(0, .138, .02)
-    g.add(label)
-    const edge = new THREE.Mesh(new THREE.BoxGeometry(.86, .006, .04), std('#d8d2c0', { roughness: .7 }))
-    edge.position.set(0, .139, -.22)
-    g.add(edge)
-  })
-
-  rig('board', [0, .34, 0], g => {
-    const pcb = slab(.02, boardMat)
-    pcb.position.y = .066
-    pcb.scale.set(.96, 1, .96)
+  // Eight gold contact strips along one long edge, visible once the lid lifts.
+  rig('board', [0, .26, 0], g => {
+    const pcb = slab(T * .12, boardMat)
+    pcb.position.y = T * .45
+    pcb.scale.set(.985, 1, .975)
     g.add(pcb)
+    const contacts: THREE.BufferGeometry[] = []
     for (let i = 0; i < 8; i++) {
-      const pad = new THREE.Mesh(new THREE.BoxGeometry(.045, .006, .06), gold)
-      pad.position.set(-.32 + i * .092, .077, -.25)
-      g.add(pad)
+      contacts.push(placedGeometry(
+        new THREE.BoxGeometry(.084, .003, .17),
+        new THREE.Vector3(-.42 + i * .12, T * .57, W * .36)
+      ))
+    }
+    mergeInto(g, contacts, gold, true)
+    // Two contact guide rails make the row read as a real microSD pinout.
+    for (const x of [-.47, .47]) {
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(.012, .004, .2), std('#0f2a1d', { roughness: .7 }))
+      rail.position.set(x, T * .575, W * .36)
+      g.add(rail)
     }
   })
 
-  rig('nand', [0, .72, .22], g => {
-    const chip = new THREE.Mesh(new RoundedBoxGeometry(.3, .028, .26, 2, .006), chipMat)
-    chip.position.set(-.12, .09, .02)
+  rig('nand', [.18, .62, .22], g => {
+    const chip = new THREE.Mesh(new RoundedBoxGeometry(.34, .009, .3, 2, .003), chipMat)
+    chip.position.set(-.09, .0425, 0)
     chip.castShadow = true
     g.add(chip)
-    const top = new THREE.Mesh(new THREE.PlaneGeometry(.24, .2), new THREE.MeshStandardMaterial({
-      map: chipTexture('NAND', '64 GB'), roughness: .7, polygonOffset: true, polygonOffsetFactor: -1
+    const top = new THREE.Mesh(new THREE.PlaneGeometry(.27, .23), new THREE.MeshStandardMaterial({
+      map: chipTexture('NAND', '64 GB · 3D'), roughness: .7, polygonOffset: true, polygonOffsetFactor: -1
     }))
     top.rotation.x = -Math.PI / 2
-    top.position.set(-.12, .105, .02)
+    top.position.set(-.09, .0472, 0)
     g.add(top)
   })
 
-  rig('controller', [0, .72, -.22], g => {
-    const chip = new THREE.Mesh(new RoundedBoxGeometry(.16, .028, .16, 2, .006), chipMat)
-    chip.position.set(.26, .09, -.12)
+  rig('controller', [-.16, .62, -.22], g => {
+    const chip = new THREE.Mesh(new RoundedBoxGeometry(.17, .008, .16, 2, .003), chipMat)
+    chip.position.set(.3, .042, -.06)
     chip.castShadow = true
     g.add(chip)
-    const top = new THREE.Mesh(new THREE.PlaneGeometry(.12, .12), new THREE.MeshStandardMaterial({
+    const top = new THREE.Mesh(new THREE.PlaneGeometry(.12, .11), new THREE.MeshStandardMaterial({
       map: chipTexture('CTRL', 'SDXC'), roughness: .7, polygonOffset: true, polygonOffsetFactor: -1
     }))
     top.rotation.x = -Math.PI / 2
-    top.position.set(.26, .105, -.12)
+    top.position.set(.3, .0464, -.06)
     g.add(top)
   })
 
+  rig('shell', [0, .48, 0], g => {
+    const lid = slab(T * .27, bodyMat)
+    lid.position.y = T * .73
+    g.add(lid)
+    // Printed label covers most of the lid, leaving a dark plastic border.
+    const label = new THREE.Mesh(new THREE.PlaneGeometry(.84, .52), labelMat)
+    label.rotation.x = -Math.PI / 2
+    label.position.set(0, T + .0012, .025)
+    g.add(label)
+    // Tiny laser-etched serial under the label.
+    const serial = new THREE.Mesh(new THREE.PlaneGeometry(.46, .045), new THREE.MeshStandardMaterial({
+      map: chipTexture('LX-64G', 'S/N 04 117'), roughness: .8, polygonOffset: true, polygonOffsetFactor: -1
+    }))
+    serial.rotation.x = -Math.PI / 2
+    serial.position.set(-.14, T + .0014, .31)
+    g.add(serial)
+  })
+
+  // Millimetre ruler and museum label sit on the table, outside collision bounds.
+  addScaleRuler(root, .9, '15 мм · microSD', .6)
+  addPlaque(root, 'microSD', '15 × 11 × 1 мм · 8 контактів · NAND', '#2f5b7c', .62, .9)
+
   const sync = makeSync(rigs, order)
-  addContact(root, 1.9, 1.5, .3, 0)
-  return { root, camera: new THREE.Vector3(1.55, 1.55, 1.75), target: new THREE.Vector3(.1, .09, 0), rigs, picks, sync }
+  addContact(root, 1.35, 1.15, .34, .0)
+  return {
+    root,
+    camera: new THREE.Vector3(1.12, 1.22, 1.62),
+    target: new THREE.Vector3(0, .055, .1),
+    rigs, picks, sync
+  }
 }
 
 /* ---------- memory: M.2 NVMe SSD ---------- */
@@ -2755,142 +3506,209 @@ function buildM2Ssd(variant: string, order: string[]): DeviceModel {
   const picks: THREE.Object3D[] = []
   const rig = shellPicks(root, rigs, picks)
 
+  /* Real M.2: 22 mm wide. One scene unit is 50 mm, so width = .44,
+   * 2280 = 80 mm → 1.6 long, 2242 = 42 mm → .84 long, PCB ≈ .018 thick. */
   const short = variant === 'm2-2242'
-  const length = short ? .9 : 1.7
-  const right = -.9 + length
-  const center = (-.9 + right) / 2
+  const L = short ? .84 : 1.6
+  const W = .44
+  const T = .018
+  const left = -L / 2
+  const right = L / 2
+  const keyM = .095
+  const keyB = -.14
+  const keyW = .05
+  const keyDepth = .04
+  const stripL = .075
+  const bodyLeft = left + stripL - .002
+
   const boardMat = std('#1d4230', { roughness: .56, metalness: .08, map: pcbTexture() })
-  const cardMat = std('#203f2e', { roughness: .55, metalness: .1, map: pcbTexture() })
+  const cardMat = std('#204634', { roughness: .52, metalness: .1, map: pcbTexture() })
   const chipMat = std('#1c201c', { roughness: .5, metalness: .12 })
   const gold = std('#d0a95f', { metalness: .9, roughness: .24 })
-  const slotMat = std('#181c19', { roughness: .62 })
+  const grooveMat = std('#7b6433', { metalness: .8, roughness: .35 })
+  const slotMat = std('#181c19', { roughness: .6, metalness: .12 })
   const metal = std('#b9bfba', { metalness: .9, roughness: .22 })
-  const dark = std('#2b302c', { roughness: .55, metalness: .2 })
 
-  const base = rounded(3.0, .07, 1.2, .03, boardMat)
-  base.position.y = .035
-  base.receiveShadow = true
-  root.add(base)
-  for (let i = 0; i < 14; i++) {
-    const trace = new THREE.Mesh(new THREE.BoxGeometry(.1 + (i % 3) * .1, .004, .012), std('#c7a25a', { metalness: .5, roughness: .4, transparent: true, opacity: .42 }))
-    trace.position.set(-1.2 + (i % 5) * .55, .074, -.24 + Math.floor(i / 5) * .24)
+  // Host board: a narrow motherboard strip, not a display pedestal.
+  const hostLen = L + .3
+  const host = rounded(hostLen, .035, .66, .016, boardMat)
+  host.position.y = .0175
+  host.receiveShadow = true
+  root.add(host)
+  for (let i = 0; i < 10; i++) {
+    const trace = new THREE.Mesh(new THREE.BoxGeometry(.12 + (i % 3) * .08, .003, .01), std('#c7a25a', { metalness: .5, roughness: .4, transparent: true, opacity: .4 }))
+    trace.position.set(-hostLen / 2 + .14 + (i % 5) * .28, .036, -.245 + Math.floor(i / 5) * .22)
     root.add(trace)
   }
-  const slot = rounded(.22, .11, .56, .015, slotMat)
-  slot.position.set(-1.02, .1, 0)
+
+  // M.2 socket with a keyed tab that matches the module notch.
+  const slot = rounded(.1, .09, .55, .012, slotMat)
+  slot.position.set(left - .045, .075, 0)
   root.add(slot)
-  const slotMouth = new THREE.Mesh(new THREE.BoxGeometry(.05, .05, .46), std('#0d1210', { roughness: .8 }))
-  slotMouth.position.set(-.9, .11, 0)
-  root.add(slotMouth)
-  const key = new THREE.Mesh(new THREE.BoxGeometry(.07, .06, .06), slotMat)
-  key.position.set(-.9, .12, -.14)
-  root.add(key)
-  const standoff = new THREE.Mesh(new THREE.CylinderGeometry(.05, .05, .055, 14), metal)
-  standoff.position.set(right + .045, .085, 0)
+  const mouth = new THREE.Mesh(new THREE.BoxGeometry(.04, .04, .46), std('#0d1210', { roughness: .85 }))
+  mouth.position.set(left + .005, .076, 0)
+  root.add(mouth)
+  const notchKeys = short ? [keyB, keyM] : [keyM]
+  for (const z of notchKeys) {
+    const tab = new THREE.Mesh(new THREE.BoxGeometry(.045, .035, keyW), slotMat)
+    tab.position.set(left - .01, .078, z)
+    root.add(tab)
+  }
+  const standoff = new THREE.Mesh(new THREE.CylinderGeometry(.035, .035, .06, 14), metal)
+  standoff.position.set(right + .04, .05, 0)
   root.add(standoff)
-  const boardLabel = new THREE.Mesh(new THREE.PlaneGeometry(.92, .16), new THREE.MeshStandardMaterial({
-    map: labelTexture('#8fac93', short ? 'M.2 · 2242' : 'M.2 · 2280', ['PCIe 4.0 · NVMe', short ? '22 × 42 мм · компактний' : '22 × 80 мм · швидкий']),
-    roughness: .8, polygonOffset: true, polygonOffsetFactor: -1
+  const screwHole = new THREE.Mesh(new THREE.CylinderGeometry(.019, .019, .012, 12), std('#101410', { roughness: .7 }))
+  screwHole.position.set(right + .04, .08, 0)
+  root.add(screwHole)
+
+  // Silkscreen length marking on the exposed edge of the host board.
+  const silk = new THREE.Mesh(new THREE.PlaneGeometry(.78, .1), new THREE.MeshStandardMaterial({
+    map: silkTexture(short ? '2242 · 42 мм · B + M' : '2280 · 80 мм · ключ M', 'M.2 · PCIe 4.0 · NVMe'),
+    transparent: true, roughness: .9, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2
   }))
-  boardLabel.rotation.x = -Math.PI / 2
-  boardLabel.position.set(-1.45, .073, .42)
-  root.add(boardLabel)
+  silk.rotation.x = -Math.PI / 2
+  silk.position.set(.12, .0372, .278)
+  root.add(silk)
 
-  rig('screw', [0, .78, 0], g => {
-    const screw = new THREE.Mesh(new THREE.CylinderGeometry(.05, .05, .025, 16), metal)
-    screw.position.set(right + .045, .185, 0)
-    screw.castShadow = true
-    g.add(screw)
-    const head = new THREE.Mesh(new THREE.CylinderGeometry(.035, .035, .012, 12), std('#6d736c', { metalness: .7, roughness: .3 }))
-    head.position.set(right + .045, .202, 0)
-    g.add(head)
+  // Gold edge connector with the key notches cut between its segments.
+  const segments: Array<[number, number]> = short
+    ? [[-W / 2, keyB - keyW / 2], [keyB + keyW / 2, keyM - keyW / 2], [keyM + keyW / 2, W / 2]]
+    : [[-W / 2, keyM - keyW / 2], [keyM + keyW / 2, W / 2]]
+  rig('connector', [-.55, .12, 0], g => {
+    const strip: THREE.BufferGeometry[] = []
+    const fingers: THREE.BufferGeometry[] = []
+    const grooves: THREE.BufferGeometry[] = []
+    for (const [z0, z1] of segments) {
+      const width = z1 - z0
+      strip.push(placedGeometry(
+        new THREE.BoxGeometry(stripL, T, width),
+        new THREE.Vector3(left + stripL / 2, .076, (z0 + z1) / 2)
+      ))
+      fingers.push(placedGeometry(
+        new THREE.BoxGeometry(stripL - .012, .004, width),
+        new THREE.Vector3(left + stripL / 2, .0865, (z0 + z1) / 2)
+      ))
+      for (let z = z0 + .01; z < z1 - .004; z += .014) {
+        grooves.push(placedGeometry(
+          new THREE.BoxGeometry(stripL - .014, .002, .0025),
+          new THREE.Vector3(left + stripL / 2, .089, z)
+        ))
+      }
+    }
+    mergeInto(g, strip, cardMat, true)
+    mergeInto(g, fingers, gold, true)
+    mergeInto(g, grooves, grooveMat, true)
+    // Orange arrows point at the key notches.
+    for (const z of notchKeys) {
+      const marker = new THREE.Mesh(new THREE.ConeGeometry(.03, .075, 4), std('#d2773f', { roughness: .5 }))
+      marker.rotation.z = -Math.PI / 2
+      marker.position.set(left + stripL + .06, .093, z)
+      g.add(marker)
+    }
   })
 
-  rig('label', [0, .58, 0], g => {
-    const plate = rounded(length * .92, .028, .44, .012, dark)
-    plate.position.set(center, .198, 0)
-    plate.castShadow = true
-    g.add(plate)
-    const label = new THREE.Mesh(new THREE.PlaneGeometry(length * .6, .3), new THREE.MeshStandardMaterial({
-      map: labelTexture('#c8a15f', short ? 'M.2 2242 · 512 GB' : 'M.2 2280 · 1 TB', ['NVMe · PCIe 4.0', 'NAND 3D · серія LX']),
-      roughness: .8, polygonOffset: true, polygonOffsetFactor: -1
-    }))
-    label.rotation.x = -Math.PI / 2
-    label.position.set(center - .12, .214, 0)
-    g.add(label)
+  rig('pcb', [0, .3, 0], g => {
+    // Board body starts where the gold edge strip ends; the strip itself is
+    // the removable "connector" part of the lesson.
+    const shape = new THREE.Shape()
+    shape.moveTo(bodyLeft, -W / 2)
+    shape.lineTo(right, -W / 2)
+    shape.lineTo(right, -.045)
+    shape.absarc(right, 0, .045, -Math.PI / 2, Math.PI / 2, true)
+    shape.lineTo(right, W / 2)
+    shape.lineTo(bodyLeft, W / 2)
+    shape.closePath()
+    const board = new THREE.Mesh(new THREE.ExtrudeGeometry(shape, { depth: T, bevelEnabled: false, curveSegments: 10 }), cardMat)
+    board.rotation.x = -Math.PI / 2
+    board.position.y = .067
+    board.castShadow = board.receiveShadow = true
+    g.add(board)
+    // Passives near the controller.
+    for (const [x, z] of [[-.24, .14], [-.24, -.14], [.06, .17], [.2, -.17], [.42, .16]] as const) {
+      if (x > right - .1 || x < bodyLeft + .05) continue
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(.011, .011, .018, 8), std('#b9b2a0', { metalness: .5, roughness: .4 }))
+      cap.position.set(x, .085, z)
+      g.add(cap)
+    }
   })
 
-  rig('nand', [0, .48, .3], g => {
-    const xs = short ? [-.55] : [-.35, .05]
+  rig('nand', [0, .52, .3], g => {
+    const xs = short ? [-.2] : [-.52, -.14]
     xs.forEach((x, index) => {
-      const chip = new THREE.Mesh(new RoundedBoxGeometry(.28, .035, .34, 2, .008), chipMat)
-      chip.position.set(x, .17, 0)
+      const chip = new THREE.Mesh(new RoundedBoxGeometry(.28, .03, .34, 2, .006), chipMat)
+      chip.position.set(x, .1, 0)
       chip.castShadow = true
       g.add(chip)
       const top = new THREE.Mesh(new THREE.PlaneGeometry(.22, .26), new THREE.MeshStandardMaterial({
         map: chipTexture('NAND', index === 0 ? '512G · 3D' : '512G · 3D'), roughness: .7, polygonOffset: true, polygonOffsetFactor: -1
       }))
       top.rotation.x = -Math.PI / 2
-      top.position.set(x, .189, 0)
+      top.position.set(x, .116, 0)
       g.add(top)
     })
   })
 
-  rig('controller', [0, .48, -.3], g => {
-    const x = short ? -.18 : .52
-    const chip = new THREE.Mesh(new RoundedBoxGeometry(.26, .04, .3, 2, .008), chipMat)
-    chip.position.set(x, .172, 0)
+  rig('controller', [0, .52, -.3], g => {
+    const x = short ? .02 : .24
+    const chip = new THREE.Mesh(new RoundedBoxGeometry(.24, .032, .3, 2, .006), chipMat)
+    chip.position.set(x, .101, 0)
     chip.castShadow = true
     g.add(chip)
-    const top = new THREE.Mesh(new THREE.PlaneGeometry(.2, .24), new THREE.MeshStandardMaterial({
+    const top = new THREE.Mesh(new THREE.PlaneGeometry(.18, .24), new THREE.MeshStandardMaterial({
       map: chipTexture('LX-900', 'PCIe 4.0'), roughness: .7, polygonOffset: true, polygonOffsetFactor: -1
     }))
     top.rotation.x = -Math.PI / 2
-    top.position.set(x, .194, 0)
+    top.position.set(x, .118, 0)
     g.add(top)
-  })
-
-  rig('pcb', [0, .34, 0], g => {
-    const board = rounded(length, .026, .5, .012, cardMat)
-    board.position.set(center, .145, 0)
-    board.castShadow = true
-    g.add(board)
-    const fingers: THREE.BufferGeometry[] = [
-      placedGeometry(new THREE.BoxGeometry(.18, .012, .18), new THREE.Vector3(-.84, .16, -.15)),
-      placedGeometry(new THREE.BoxGeometry(.18, .012, .18), new THREE.Vector3(-.84, .16, .14))
-    ]
-    mergeInto(g, fingers, gold, true)
-    for (const [x, z] of [[-.1, .2], [.2, .2], [.5, .2], [.7, -.2]] as const) {
-      if (x > right) continue
-      const cap = new THREE.Mesh(new THREE.CylinderGeometry(.014, .014, .025, 8), std('#b9b2a0', { metalness: .5, roughness: .4 }))
-      cap.position.set(x, .163, z)
-      g.add(cap)
+    if (short) {
+      const dram = new THREE.Mesh(new THREE.BoxGeometry(.1, .02, .07), chipMat)
+      dram.position.set(.02, .095, -.18)
+      g.add(dram)
     }
   })
 
-  rig('connector', [-.55, .14, 0], g => {
-    const block = new THREE.Mesh(new THREE.BoxGeometry(.14, .06, .5), dark)
-    block.position.set(-.88, .145, 0)
-    block.castShadow = true
-    g.add(block)
-    const edge = new THREE.Mesh(new THREE.BoxGeometry(.05, .02, .46), gold)
-    edge.position.set(-.82, .145, 0)
+  // Peel-off sticker near the screw end: the chips and both key notches stay
+  // visible, which is the whole point for this lesson.
+  rig('label', [0, .62, 0], g => {
+    const lx = short ? .3 : .56
+    const plane = short ? new THREE.PlaneGeometry(.26, .11) : new THREE.PlaneGeometry(.4, .16)
+    const sticker = new THREE.Mesh(plane, new THREE.MeshStandardMaterial({
+      map: badgeTexture(short ? 'M.2 2242' : 'M.2 2280', short ? '512 GB · B + M' : '1 TB · key M', '#3f6b58'),
+      roughness: .8, metalness: .05, polygonOffset: true, polygonOffsetFactor: -2
+    }))
+    sticker.rotation.x = -Math.PI / 2
+    sticker.position.set(lx, .121, 0)
+    g.add(sticker)
+    const edge = new THREE.Mesh(new THREE.BoxGeometry(plane.parameters.width, .004, plane.parameters.height), chipMat)
+    edge.position.set(lx, .119, 0)
     g.add(edge)
-    const notch = new THREE.Mesh(new THREE.BoxGeometry(.08, .04, .05), std('#0d1210', { roughness: .8 }))
-    notch.position.set(-.82, .145, -.14)
-    g.add(notch)
   })
 
-  const sync = makeSync(rigs, order)
-  addContact(root, short ? 2.2 : 3.1, 1.45, .34, 0)
+  rig('screw', [0, .78, 0], g => {
+    const screw = new THREE.Mesh(new THREE.CylinderGeometry(.038, .038, .02, 16), metal)
+    screw.position.set(right + .04, .092, 0)
+    screw.castShadow = true
+    g.add(screw)
+    const head = new THREE.Mesh(new THREE.CylinderGeometry(.027, .027, .012, 12), std('#6d736c', { metalness: .7, roughness: .3 }))
+    head.position.set(right + .04, .106, 0)
+    g.add(head)
+  })
+
+  addPlaque(
+    root,
+    short ? 'M.2 2242 · ключ B + M' : 'M.2 2280 · ключ M',
+    short ? '22 × 42 мм · дві виїмки' : '22 × 80 мм · одна виїмка',
+    '#3f6b58', short ? .9 : 1.05, short ? .5 : .58
+  )
+  addContact(root, hostLen + .2, 1.0, .34, 0)
+
   return {
     root,
-    camera: short ? new THREE.Vector3(2.15, 1.8, 2.15) : new THREE.Vector3(2.7, 2.0, 2.45),
-    target: new THREE.Vector3(short ? -.15 : .1, .16, 0),
-    rigs, picks, sync
+    camera: short ? new THREE.Vector3(1.08, 1.02, 1.55) : new THREE.Vector3(1.35, 1.15, 1.95),
+    target: new THREE.Vector3(0, .09, .02),
+    rigs, picks, sync: makeSync(rigs, order)
   }
 }
-
 export function buildDevice(device: DeviceId, variant: string): DeviceModel {
   const order = DEVICES[device].variants.find(item => item.id === variant)?.parts.map(part => part.id) ?? []
   switch (device) {

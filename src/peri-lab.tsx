@@ -65,6 +65,9 @@ function IntroFacts({ device, variant }: { device: Device; variant: DeviceVarian
         <span><b>{COPY_PERI.facts.use}</b>{device.use}</span>
         <span><b>{COPY_PERI.facts.parts}</b>{variant.parts.length} деталей</span>
       </div>
+      {variant.distinguish && (
+        <p className="per-distinguish"><span>{COPY_PERI.facts.distinguish}</span>{variant.distinguish}</p>
+      )}
       {variant.metrics && (
         <div className="per-metrics" aria-label={COPY_PERI.facts.speed}>
           {variant.metrics.map(item => (

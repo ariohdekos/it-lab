@@ -30,7 +30,9 @@ const VARIANTS = [
   ['keyboard', 'mechanical'],
   ['webcam', 'fullhd'],
   ['mic', 'dynamic'],
-  ['mic', 'condenser']
+  ['mic', 'condenser'],
+  ['mic', 'lavalier'],
+  ['mic', 'headset']
 ]
 
 mkdirSync(raw, { recursive: true })

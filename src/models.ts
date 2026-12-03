@@ -217,11 +217,23 @@ function board(g: THREE.Group) {
   const top = new THREE.Mesh(new THREE.PlaneGeometry(3.67,2.32),new THREE.MeshStandardMaterial({map:tex,roughness:.63,metalness:.25}))
   top.rotation.x=-Math.PI/2;top.position.y=.035;top.receiveShadow=true;g.add(top)
 
-  box(g,[.82,.05,.82],[.15,.045,-.05],materials.dark,.02)
-  box(g,[.74,.02,.74],[.15,.075,-.05],materials.metal,.01)
-  for (let i=0;i<10;i++) box(g,[.03,.012,.5],[-.18+i*.07,.09,-.05],materials.gold,.002)
-  box(g,[.06,.06,.9],[-.26,.07,-.05],materials.metal,.01)
-  triangle(g,.065,[-.19,.1,-.31],materials.orange).rotation.y = Math.PI/6
+  // LGA socket: dark base, metal load plate, gold pad grid and a retention lever.
+  box(g,[.84,.045,.84],[.15,.042,-.05],materials.dark,.02)
+  box(g,[.78,.03,.78],[.15,.078,-.05],materials.metal,.012)
+  box(g,[.66,.012,.66],[.15,.092,-.05],material('#141a16',.2,.72),.008)
+  const cpuPads: THREE.Mesh[] = []
+  for (let row=0; row<12; row++) for (let col=0; col<12; col++) {
+    cpuPads.push(box(g,[.018,.004,.018],[.15-.33+col*.06,.099,-.05-.33+row*.06],materials.gold,.001))
+  }
+  combine(g,cpuPads,materials.gold)
+  for (const [w,d,x,z] of [[.7,.035,.15,-.375],[.7,.035,.15,.275],[.035,.66,-.245,-.05],[.035,.66,.545,-.05]] as const) {
+    box(g,[w,.028,d],[x,.108,z],materials.metal,.006)
+  }
+  box(g,[.05,.05,.78],[.57,.1,-.05],materials.metal,.01)
+  cylinder(g,.026,.62,[.605,.135,-.05],materials.metal,'z')
+  box(g,[.1,.03,.05],[.63,.16,.31],materials.metal,.006)
+  triangle(g,.055,[-.19,.112,-.32],materials.orange).rotation.y = Math.PI/6
+  label(g,'LGA1700',[.15,.113,.36],.34,'#cfd6b8')
 
   const vrm = (size: Vec3, pos: Vec3) => {
     box(g,size,pos,materials.metal,.015)
@@ -258,13 +270,37 @@ function board(g: THREE.Group) {
 }
 
 function cpu(g: THREE.Group) {
-  box(g,[.62,.05,.62],[0,.025,0],material('#2c4a3a',.2,.6),.015)
-  box(g,[.46,.05,.46],[0,.07,0],material('#a9aea4',.9,.24),.012)
-  box(g,[.34,.006,.34],[0,.098,0],material('#c3c8be',.85,.2),.004)
-  triangle(g,.052,[-.225,.1,-.225],materials.gold).rotation.y = Math.PI / 6
-  label(g,'CPU',[0,.103,.02],.26,'#5c635a')
-  box(g,[.05,.02,.04],[.29,.04,-.1],materials.dark,.004)
-  for (let i=0;i<6;i++) box(g,[.025,.012,.4],[-.19+i*.076,.005,-.02],materials.gold,.001)
+  // LGA1700-class processor: green substrate, beveled metal IHS and gold
+  // edge test pads. The socket on the board carries the matching pad grid.
+  box(g,[.64,.052,.64],[0,.027,0],material('#21422f',.18,.58),.012)
+  // Gold contact/test pads around the substrate perimeter.
+  const pads: THREE.Mesh[] = []
+  for (let i=0;i<11;i++) {
+    pads.push(box(g,[.024,.006,.016],[-.24+i*.048,.056,-.287],materials.gold,.001))
+    pads.push(box(g,[.024,.006,.016],[-.24+i*.048,.056,.287],materials.gold,.001))
+    pads.push(box(g,[.016,.006,.024],[-.287,.056,-.24+i*.048],materials.gold,.001))
+    pads.push(box(g,[.016,.006,.024],[.287,.056,-.24+i*.048],materials.gold,.001))
+  }
+  combine(g,pads,materials.gold)
+  // Gold LGA pads on the underside; visible when the part is lifted and tilted.
+  const under: THREE.Mesh[] = []
+  for (let row=0; row<7; row++) for (let col=0; col<7; col++) {
+    under.push(box(g,[.026,.003,.026],[-.18+col*.06,-.001,-.18+row*.06],materials.gold,.001))
+  }
+  combine(g,under,materials.gold)
+  // Metallic IHS with a rounded bevel and a polished top plate.
+  const ihs = new THREE.Mesh(new RoundedBoxGeometry(.47,.048,.47,3,.018), material('#aeb4ae',.92,.18))
+  ihs.position.set(0,.078,0); ihs.castShadow = ihs.receiveShadow = true; g.add(ihs)
+  const topPlate = box(g,[.4,.008,.4],[0,.106,0],material('#c8cec8',.96,.09),.008)
+  topPlate.castShadow = false
+  // Two side notches in the IHS.
+  for (const side of [-1,1]) box(g,[.035,.02,.03],[side*.245,.075,-.12],materials.dark,.003)
+  triangle(g,.048,[-.245,.058,-.245],materials.gold).rotation.y = Math.PI / 6
+  label(g,'CPU',[0,.113,.03],.2,'#6b7268')
+  // Laser-etched model code on the IHS edge.
+  label(g,'LX-8600 · 3.6 GHz',[0,.113,-.13],.26,'#7d847a')
+  // Small SMD parts on the substrate edge.
+  for (const [x,z] of [[.27,.12],[.27,-.14],[-.27,.16]] as const) box(g,[.03,.014,.02],[x,.06,z],materials.dark,.003)
 }
 function cooler(g: THREE.Group, low = false) {
   if (low) {

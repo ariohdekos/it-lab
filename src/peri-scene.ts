@@ -280,7 +280,7 @@ export class PeriScene {
       const solids: THREE.Box3[] = []
       rig.group.traverse(object => {
         const mesh = object as THREE.Mesh
-        if (!mesh.isMesh || mesh.userData.ignoreBounds) return
+        if (!mesh.isMesh || mesh.userData.ignoreBounds || mesh.userData.decor) return
         const material = mesh.material as THREE.Material | THREE.Material[]
         if (!Array.isArray(material) && material.transparent && material.opacity === 0) return
         const stored = mesh.userData.solids as number[][] | undefined
@@ -310,10 +310,21 @@ export class PeriScene {
       }
     }
     this.model.root.children.forEach(child => {
-      if (child.userData.pick || child.userData.ignoreBounds || child instanceof THREE.Group) return
+      if (child.userData.pick || child.userData.ignoreBounds || child.userData.decor || child instanceof THREE.Group) return
       if (!(child instanceof THREE.Mesh)) return
       const material = child.material as THREE.Material
       if (material.transparent && material.opacity === 0) return
+      const stored = child.userData.solids as number[][] | undefined
+      if (Array.isArray(stored)) {
+        for (const raw of stored) {
+          if (raw.length !== 6) continue
+          const box = new THREE.Box3(new THREE.Vector3(raw[0], raw[1], raw[2]), new THREE.Vector3(raw[3], raw[4], raw[5]))
+          this.staticBoxes.push(box)
+          home.union(box)
+          exploded.union(box)
+        }
+        return
+      }
       const box = new THREE.Box3().setFromObject(child)
       this.staticBoxes.push(box.clone())
       home.union(box)

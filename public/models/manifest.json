@@ -1,23 +1,23 @@
 {
-  "generated": "2026-12-02T20:28:09.077Z",
+  "generated": "2026-12-03T09:28:30.586Z",
   "variants": [
     {
       "name": "ram-ddr4",
-      "raw": 1735288,
-      "main": 126328,
-      "lod": 93176
+      "raw": 2098944,
+      "main": 136504,
+      "lod": 99628
     },
     {
       "name": "ram-ddr5",
-      "raw": 1798420,
-      "main": 131520,
-      "lod": 96628
+      "raw": 2117420,
+      "main": 138120,
+      "lod": 111384
     },
     {
       "name": "rom-bios",
-      "raw": 681368,
-      "main": 64772,
-      "lod": 46688
+      "raw": 632252,
+      "main": 80604,
+      "lod": 66840
     },
     {
       "name": "cache-levels",
@@ -27,57 +27,57 @@
     },
     {
       "name": "hdd-hdd35",
-      "raw": 1803852,
+      "raw": 1803856,
       "main": 142420,
       "lod": 101244
     },
     {
       "name": "ssd-sata25",
-      "raw": 1096884,
-      "main": 105720,
-      "lod": 78356
+      "raw": 1130716,
+      "main": 105060,
+      "lod": 75988
     },
     {
       "name": "ssd-m2-2280",
-      "raw": 825336,
-      "main": 75324,
-      "lod": 61304
+      "raw": 731196,
+      "main": 73624,
+      "lod": 63424
     },
     {
       "name": "ssd-m2-2242",
-      "raw": 779028,
-      "main": 70296,
-      "lod": 59056
+      "raw": 689144,
+      "main": 70660,
+      "lod": 62036
     },
     {
       "name": "usb-usb30",
-      "raw": 605704,
-      "main": 54352,
-      "lod": 41776
+      "raw": 545344,
+      "main": 49344,
+      "lod": 39256
     },
     {
       "name": "microsd-uhs1",
-      "raw": 430020,
-      "main": 41784,
-      "lod": 35528
+      "raw": 347208,
+      "main": 40084,
+      "lod": 38644
     },
     {
       "name": "mouse-ball",
-      "raw": 2065356,
-      "main": 158020,
-      "lod": 96332
+      "raw": 1274032,
+      "main": 101428,
+      "lod": 67828
     },
     {
       "name": "mouse-optical",
-      "raw": 1879716,
-      "main": 145300,
-      "lod": 87196
+      "raw": 1106644,
+      "main": 94760,
+      "lod": 64688
     },
     {
       "name": "mouse-laser",
-      "raw": 1879712,
-      "main": 145280,
-      "lod": 87176
+      "raw": 1021324,
+      "main": 90120,
+      "lod": 63484
     },
     {
       "name": "keyboard-membrane",
@@ -99,15 +99,27 @@
     },
     {
       "name": "mic-dynamic",
-      "raw": 1371144,
-      "main": 105656,
-      "lod": 70372
+      "raw": 1267216,
+      "main": 98196,
+      "lod": 71392
     },
     {
       "name": "mic-condenser",
-      "raw": 1222024,
-      "main": 104044,
-      "lod": 76560
+      "raw": 787136,
+      "main": 78764,
+      "lod": 65448
+    },
+    {
+      "name": "mic-lavalier",
+      "raw": 545104,
+      "main": 51340,
+      "lod": 42012
+    },
+    {
+      "name": "mic-headset",
+      "raw": 741376,
+      "main": 57392,
+      "lod": 44276
     }
   ]
 }
