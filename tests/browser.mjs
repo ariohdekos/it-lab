@@ -5,11 +5,12 @@ import { existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
 import { chromium } from 'playwright-core'
+import { testAtx } from './atx-browser.mjs'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const PORT = 4433
 const URL = `http://127.0.0.1:${PORT}/`
-const PC = `${URL}#/pc`
+const PC = `${URL}#/pc-basic`
 const PRINTER = `${URL}#/printer`
 const PERI = `${URL}#/peripherals`
 
@@ -113,6 +114,7 @@ const startLab = async page => {
 await waitForServer()
 const browser = await launch()
 try {
+  await testAtx(browser, URL, check)
   console.log('desktop 1440x900')
   const desktop = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' })
   const page = await desktop.newPage()
@@ -129,6 +131,9 @@ try {
   check('hero start button rendered', await page.isVisible('.start-button'))
   check('three.js canvas mounted', await page.isVisible('.stage canvas'))
   check('no horizontal overflow on intro', await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1))
+  check('intro labels show complete Ukrainian text', await page.locator('.hero-actions small').evaluateAll(items => items.every(el => el.scrollWidth <= el.clientWidth + 1 && getComputedStyle(el).whiteSpace === 'nowrap')))
+  check('intro footer stays on one line', await page.locator('.hero-specs span').evaluateAll(items => items.every(el => getComputedStyle(el).whiteSpace === 'nowrap')))
+  check('intro heading uses a consistent Cyrillic font', await page.locator('.hero h1').evaluate(el => getComputedStyle(el).fontFamily.startsWith('Arial')))
 
   const slotBefore = (await readDiagnostics(page)).parts.cooler.slot
   await page.click('.hero .kit-button')

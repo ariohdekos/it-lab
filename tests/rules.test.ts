@@ -1,4 +1,30 @@
 import assert from 'node:assert/strict'
+import { ATX_STEPS, atxInitial, atxStart, atxAct, atxNext, atxStrip } from '../src/atx.ts'
+
+for (const mode of ['learn', 'train', 'control'] as const) {
+  let atx = atxStart(atxInitial(mode), 1000)
+  assert.equal(ATX_STEPS.length, 20)
+  for (const operation of ATX_STEPS) {
+    assert.equal(atxNext(atx), operation.id)
+    const wrong = ATX_STEPS.find(item => item.id !== operation.id)!
+    const rejected = atxAct(atx, wrong.id, 2000)
+    assert.deepEqual(rejected.completed, atx.completed)
+    assert.equal(rejected.errors, atx.errors + 1)
+    if (mode === 'control') assert.equal(rejected.message, 'Неправильний порядок операцій.')
+    atx = atxAct(atx, operation.id, 3000)
+  }
+  assert.equal(atx.phase, 'done')
+  assert.equal(atx.errors, 0)
+  assert.equal(atx.finishedAt, 3000)
+  assert.equal(atxAct(atx, 'boot', 4000), atx)
+  atx = atxStrip(atx, 5000)
+  assert.equal(atxNext(atx), 'boot')
+  for (const operation of [...ATX_STEPS].reverse()) atx = atxAct(atx, operation.id, 6000)
+  assert.equal(atx.phase, 'done')
+  assert.deepEqual(atx.completed, [])
+  assert.equal(atxStart(atx, 7000).errors, 0)
+}
+console.log('ATX passed: 20 ordered operations, invalid actions, POST interlock, reverse power-first flow, modes and restart.')
 import { lab, initialState, kitLocked, missionCount, placementProblem, connectionProblem, installationProblem, missingPower, progress, stars, step, workplaceProblem } from '../src/state.ts'
 import { KITS, PARTS, WIRE_IDS, WORK, WORK_IDS, kitIssue, partSize, partSlot } from '../src/config.ts'
 import { BRIEFS, briefById, briefKit, budgetOf, build, evaluate, totalPrice } from '../src/brief.ts'

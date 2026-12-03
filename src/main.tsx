@@ -22,6 +22,7 @@ import './style.css'
 
 const PrinterLab = lazy(() => import('./printer-lab').then(module => ({ default: module.PrinterLab })))
 const PeriLab = lazy(() => import('./peri-lab').then(module => ({ default: module.PeriLab })))
+const AtxLab = lazy(() => import('./atx-lab').then(module => ({ default: module.AtxLab })))
 
 const WORK_ICONS: Record<WorkId, LucideIcon> = {
   monitor: Monitor, keyboard: Keyboard, mouse: Mouse, speakerL: Speaker, speakerR: Speaker
@@ -361,8 +362,8 @@ function PcLab() {
 
       {!started && (
         <section className="hero" aria-busy={!ready}>
-          <div className="eyebrow"><span/>{COPY.hero.note}</div>
-          <h1>{COPY.hero.title.firstLine}<br/><em>{COPY.hero.title.secondLine}</em></h1>
+          <div className="eyebrow"><span/>Рівень 1 · спрощений набір</div>
+          <h1>{COPY.hero.title.firstLine.normalize('NFC')}<br/><em>{COPY.hero.title.secondLine.normalize('NFC')}</em></h1>
           <p>{COPY.hero.lead}</p>
           <div className="difficulty-picker" role="radiogroup" aria-label={COPY.difficulty.label}>
             <div className="difficulty-head"><span>{COPY.difficulty.label}</span><b>{COPY.difficulty[s.difficulty].name}</b></div>
@@ -872,12 +873,13 @@ function Root() {
     return () => window.removeEventListener('hashchange', update)
   }, [])
   useEffect(() => {
-    document.title = route === 'pc' ? 'Архітектура ПК — ІТ-лабораторія'
+    document.title = route === 'pc' || route === 'pc-basic' ? 'Архітектура ПК — ІТ-лабораторія'
       : route === 'printer' ? '3D-принтер — ІТ-лабораторія'
       : route === 'peripherals' ? 'Зовнішня і внутрішня пам’ять — ІТ-лабораторія'
       : 'ІТ-лабораторія — інтерактивні 3D-лабораторії'
   }, [route])
-  if (route === 'pc') return <PcLab/>
+  if (route === 'pc-basic') return <PcLab/>
+  if (route === 'pc') return <Suspense fallback={<div className="lab-boot" role="status">Готуємо ATX-збірку…</div>}><AtxLab/></Suspense>
   if (route === 'printer') return <Suspense fallback={<div className="lab-boot" role="status">Готуємо лабораторію…</div>}><PrinterLab/></Suspense>
   if (route === 'peripherals') return <Suspense fallback={<div className="lab-boot" role="status">Готуємо лабораторію…</div>}><PeriLab/></Suspense>
   return <Hub/>

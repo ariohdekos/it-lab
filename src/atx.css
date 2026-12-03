@@ -1,0 +1,69 @@
+.atx-lab { height: 100dvh; display: flex; flex-direction: column; background: #edeae1; color: #303936; overflow: auto; }
+.atx-header { min-height: 76px; padding: 16px 4%; display: flex; justify-content: space-between; align-items: center; gap: 20px; border-bottom: 1px solid #cfcbbf; }
+.atx-header nav { display: flex; align-items: center; flex-wrap: wrap; gap: 18px; font-size: 12px; }
+.atx-header nav > span { color: #b64e2b; }
+.atx-header nav a { color: #516451; text-underline-offset: 4px; }
+.atx-header button { display: inline-flex; gap: 6px; align-items: center; }
+.atx-layout { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(350px, 36%) 1fr; }
+.atx-copy { padding: 38px 30px 24px 11%; overflow: auto; }
+.atx-hero.hero { position: static; pointer-events: auto; max-width: none; }
+.atx-hero.hero h1 { font-size: clamp(38px, 3.8vw, 64px); line-height: 1.15; letter-spacing: -1.5px; }
+.atx-hero.hero p { max-width: 420px; margin-top: 18px; }
+.atx-hero.hero .hero-actions { width: 100%; max-width: none; flex-wrap: wrap; }
+.atx-hero.hero .hero-actions > button { flex: 1 0 150px; display: flex; }
+.atx-hero.hero .start-button { position: static; width: 100%; margin-left: 0; transform: none; box-sizing: border-box; }
+.atx-hero.hero .hero-specs { display: flex; letter-spacing: .1px; gap: 10px; margin-top: 20px; }
+.atx-hero .hero-specs span { white-space: nowrap; }
+.atx-modes { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 26px; }
+.atx-modes button { padding: 10px 8px; font-size: 11px; border: 1px solid #c8c8ba; border-radius: 5px; }
+.atx-modes button[aria-checked=true] { background: #354c40; color: #fff; border-color: #354c40; }
+.atx-hero.hero .atx-mode-note { font-size: 11px; line-height: 1.6; min-height: 36px; }
+.atx-basic { display: block; font-size: 12px; line-height: 1.6; margin-top: 22px; color: #855037; }
+.atx-visual { position: relative; min-height: 0; overflow: hidden; background: #e7e4da; }
+.atx-canvas { position: absolute; inset: 0; }
+.atx-canvas canvas { display: block; touch-action: none; }
+.atx-view-tools { position: absolute; top: 15px; left: 16px; right: 16px; display: flex; flex-wrap: wrap; gap: 6px; }
+.atx-view-tools button, .atx-result button { display: inline-flex; align-items: center; gap: 5px; background: #faf8eff0; border: 1px solid #bbbfae; border-radius: 5px; padding: 10px; font-size: 11px; }
+.atx-caption { position: absolute; bottom: 22px; left: 24px; display: flex; flex-direction: column; gap: 5px; pointer-events: none; }
+.atx-caption b { font-size: 20px; white-space: nowrap; }
+.atx-caption span { font-size: 11px; }
+.atx-caption small { font-size: 10px; color: #58635b; }
+.atx-workflow h1 { font-size: 28px; line-height: 1.25; font-weight: 550; margin: 15px 0; }
+.atx-workflow progress { width: 100%; height: 5px; accent-color: #bc5935; }
+.atx-score { display: flex; justify-content: space-between; font-size: 12px; margin: 12px 0; }
+.atx-hint { font-size: 13px; line-height: 1.7; padding: 14px; background: #f8f4e8; border-left: 3px solid #bc5935; }
+.atx-message { font-size: 12px; line-height: 1.6; min-height: 36px; }
+.atx-steps { display: grid; gap: 6px; padding-bottom: 20px; }
+.atx-steps button { display: flex; align-items: center; text-align: left; gap: 10px; min-height: 46px; font-size: 12px; padding: 10px; border: 1px solid #cbcbbd; border-radius: 5px; background: #f7f4eb; }
+.atx-steps button span { font-variant-numeric: tabular-nums; color: #778173; min-width: 18px; }
+.atx-steps button b { margin-left: auto; }
+.atx-steps button.next { border-color: #ba5835; background: #f9ebdd; }
+.atx-steps button:disabled { opacity: .55; cursor: default; }
+.atx-result p { font-size: 14px; line-height: 1.8; padding: 20px; background: #e0e9dc; }
+.atx-result button { margin: 4px; }
+.atx-footer { padding: 10px 4%; font-size: 10px; border-top: 1px solid #cfcbbf; }
+.atx-fallback { position: absolute; inset: 10% 10% 15%; text-align: center; background: #e7e4da; }
+.atx-fallback svg { height: 65%; max-width: 100%; }
+.atx-fallback p { font-size: 12px; }
+@media (max-width: 760px) {
+  .atx-header { min-height: 68px; padding: 12px 16px; flex-wrap: wrap; gap: 10px; }
+  .atx-header .brand-name b { font-size: 19px; }
+  .atx-header nav { font-size: 10px; gap: 16px; }
+  .atx-layout { display: flex; flex-direction: column; flex: none; min-height: auto; }
+  .atx-copy { padding: 24px 20px; overflow: visible; }
+  .atx-hero.hero h1 { font-size: clamp(34px, 9vw, 48px); letter-spacing: -.6px; margin-top: 12px; }
+  .atx-hero.hero p { font-size: 12px; margin-top: 12px; }
+  .atx-hero.hero .start-button { min-height: 48px; margin-top: 16px; }
+  .atx-hero.hero .hero-actions > button { flex: 1 0 145px; }
+  .atx-modes { margin-top: 16px; }
+  .atx-basic { margin-top: 14px; }
+  .atx-visual { height: 410px; flex-shrink: 0; }
+  .atx-active .atx-visual { order: -1; position: sticky; top: 0; height: 330px; z-index: 2; }
+  .atx-active .atx-copy { padding-top: 20px; }
+  .atx-caption { bottom: 8px; left: 10px; right: 10px; background: #edeae1e8; padding: 8px; border-radius: 4px; }
+  .atx-caption b { font-size: 16px; }
+  .atx-caption small { max-width: 310px; line-height: 1.4; }
+  .atx-view-tools { left: 10px; right: 10px; top: 10px; }
+  .atx-view-tools button { font-size: 9px; padding: 8px; }
+  .atx-workflow h1 { font-size: 24px; }
+}

@@ -161,7 +161,7 @@ h1, h2, h3, p { margin-top: 0; }
 .hero h1 { font-size: calc(clamp(46px, 5.6vw, 84px) * var(--site-type, 1)); font-weight: 420; line-height: 1.03; letter-spacing: -2px; margin: 18px 0 0; font-family: system-ui, sans-serif; text-align: justify; }
 .hero h1 em { font-style: normal; color: #cc5727; }
 .hero p { font-size: calc(13px * var(--ui-text, 1)); line-height: 1.8; color: #5f665a; max-width: 330px; margin: 22px 0 0; }
-.hero-specs { display: flex; align-items: center; gap: 13px; margin-top: 28px; font-size: calc(9px * var(--ui-text, 1)); letter-spacing: 1.2px; color: #5f655b; }
+.hero-specs { display: flex; flex-wrap: nowrap; white-space: nowrap; align-items: center; gap: 10px; margin-top: 28px; font-size: calc(9px * var(--ui-text, 1)); letter-spacing: .3px; color: #5f655b; }
 .hero-specs b { font-size: calc(14px * var(--ui-text, 1)); font-weight: 500; color: #464d43; margin-right: 3px; }
 .hero-specs i { width: 20px; height: 1px; background: #b0b5a6; }
 .eyebrow { font-size: calc(10px * var(--ui-text, 1)); letter-spacing: 2px; display: flex; align-items: center; gap: 10px; font-weight: 500; text-transform: uppercase; }
@@ -861,10 +861,10 @@ h1, h2, h3, p { margin-top: 0; }
 .difficulty-mini button.active { border-color: var(--orange); color: var(--orange); background: #df6b3412; }
 .reset-mode > p { font-size: calc(9px * var(--ui-text, 1)); line-height: 1.6; color: #5a6055; margin: 9px 0 0; }
 
-.hero-actions { display: flex; gap: 8px; margin-top: 10px; width: 476px; pointer-events: none; }
+.hero-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; width: min(520px, 100%); pointer-events: none; }
 .hero .hero-actions .teardown-button,
 .hero .hero-actions .kit-button,
-.hero .hero-actions .brief-button { flex: 1; min-width: 0; width: auto; margin-top: 0; }
+.hero .hero-actions .brief-button { flex: 1 0 145px; min-width: max-content; width: auto; margin-top: 0; }
 .hero .hero-actions .teardown-button { gap: 8px; padding: 10px 11px; }
 .hero .kit-button {
   display: flex; align-items: center; gap: 8px; min-height: 46px;
@@ -873,7 +873,7 @@ h1, h2, h3, p { margin-top: 0; }
 }
 .hero .kit-button > span { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 .hero .kit-button b { font-weight: 500; letter-spacing: .6px; }
-.hero .kit-button small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(9px * var(--ui-text, 1)); color: #5f655b; }
+.hero .kit-button small { max-width: none; overflow: visible; text-overflow: clip; white-space: nowrap; font-size: calc(9px * var(--ui-text, 1)); color: #5f655b; }
 .hero .kit-button:hover:not(:disabled) { border-color: var(--orange); color: var(--orange); }
 .hero .kit-button:hover:not(:disabled) small { color: #a06a4c; }
 
@@ -917,7 +917,7 @@ h1, h2, h3, p { margin-top: 0; }
 .hero .brief-button-mark { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: #df6b3414; color: var(--orange); flex-shrink: 0; }
 .hero .brief-button > span:nth-child(2) { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1; }
 .hero .brief-button b { font-weight: 500; letter-spacing: .6px; }
-.hero .brief-button small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(9px * var(--ui-text, 1)); color: #6b5a3f; }
+.hero .brief-button small { max-width: none; overflow: visible; text-overflow: clip; white-space: nowrap; font-size: calc(9px * var(--ui-text, 1)); color: #6b5a3f; }
 .hero .brief-button:hover:not(:disabled) { border-color: var(--orange); color: var(--orange); background: #f4f1e6cc; }
 .hero .brief-button:hover:not(:disabled) small { color: #a06a4c; }
 
@@ -1527,7 +1527,9 @@ h1, h2, h3, p { margin-top: 0; }
 .hero, .plab-hero, .per-hero { left: 6%; }
 .hero h1, .plab-hero h1, .per-hero h1 {
   font-size: calc(var(--fs-display) * var(--site-type, 1));
-  font-weight: 420; line-height: 1.02; letter-spacing: -2.2px; margin-top: 14px;
+  font-weight: 400; line-height: 1.15; letter-spacing: -.035em; margin-top: 14px;
+  font-family: Arial, "Helvetica Neue", sans-serif;
+  font-kerning: normal; font-variant-ligatures: normal;
   text-align: left;
 }
 .hero h1 em, .plab-hero h1 em, .per-hero h1 em { font-style: normal; color: var(--accent-ink); }
