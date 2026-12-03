@@ -1769,131 +1769,135 @@ function buildMic(variant: string, order: string[]): DeviceModel {
     addPlaque(root, 'ДИНАМІЧНИЙ · ручний', 'котушка в магніті · XLR · без живлення', '#d86231', 1.15, .72)
     addContact(root, .78, .78, .36, 0)
   } else if (variant === 'condenser') {
-    /* Large-diaphragm condenser on a desk stand, with shock mount and
-     * pop filter. 1 unit ≈ 10 cm. */
-    const base = new THREE.Mesh(new THREE.CylinderGeometry(.26, .28, .05, 36), darkMat)
-    base.position.y = .025
-    base.castShadow = base.receiveShadow = true
-    const basePad = new THREE.Mesh(new THREE.CylinderGeometry(.275, .278, .012, 36), std('#1b1f1d', { roughness: .92 }))
-    basePad.position.y = .006
-
-    rig('shell', [0, .62, 0], g => {
-      g.add(base)
-      g.add(basePad)
-      const stem = new THREE.Mesh(new THREE.CylinderGeometry(.028, .036, .62, 18), chrome)
-      stem.position.set(0, .31, -.34)
-      stem.castShadow = true
-      g.add(stem)
-      const elbow = new THREE.Mesh(new THREE.SphereGeometry(.04, 16, 12), chrome)
-      elbow.position.set(0, .62, -.34)
-      g.add(elbow)
-      const yoke = new THREE.Mesh(new THREE.TorusGeometry(.205, .012, 8, 36, Math.PI), chrome)
-      yoke.rotation.y = Math.PI / 2
-      yoke.position.set(0, .74, -.12)
-      g.add(yoke)
-      const bodyShell = new THREE.Mesh(new THREE.CylinderGeometry(.14, .14, .38, 32), bodyMat)
-      bodyShell.rotation.x = Math.PI / 2
-      bodyShell.position.set(0, .74, -.28)
-      bodyShell.castShadow = true
-      g.add(bodyShell)
-      const tail = new THREE.Mesh(new THREE.CylinderGeometry(.125, .1, .08, 28), darkMat)
-      tail.rotation.x = Math.PI / 2
-      tail.position.set(0, .74, -.5)
-      g.add(tail)
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(.14, .009, 8, 32), chrome)
-      ring.position.set(0, .74, -.1)
-      g.add(ring)
-      const badge = new THREE.Mesh(new THREE.PlaneGeometry(.22, .08), new THREE.MeshStandardMaterial({
-        map: badgeTexture('CONDENSER', 'CM-20 · 48 V', '#3f7bb0'), roughness: .65
-      }))
-      badge.position.set(0, .74, -.28)
-      badge.rotation.y = Math.PI / 2
-      badge.position.x = .142
-      g.add(badge)
-      // Pop filter clamped to the stand, in front of the capsule.
-      const hoop = new THREE.Mesh(new THREE.TorusGeometry(.21, .012, 8, 40), darkMat)
-      hoop.position.set(0, .74, .34)
-      g.add(hoop)
-      const mesh = new THREE.Mesh(new THREE.CircleGeometry(.2, 40), new THREE.MeshStandardMaterial({
-        map: grilleMaps.map, metalness: .55, roughness: .45, transparent: true, opacity: .6, side: THREE.DoubleSide
-      }))
-      mesh.position.set(0, .74, .338)
+    /* 1 unit = 150 mm. Side-address mic: Ø42 × 150 mm, 135 mm desk
+     * base, 69 mm shock mount, 72 mm pop filter; capsule faces +Z. */
+    const rod = (g: THREE.Group, a: number[], b: number[], radius: number, material = darkMat) => {
+      const start = new THREE.Vector3(...a), end = new THREE.Vector3(...b)
+      const mesh = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, start.distanceTo(end), 12), material)
+      mesh.position.copy(start).add(end).multiplyScalar(.5)
+      mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), end.sub(start).normalize())
+      mesh.castShadow = true
       g.add(mesh)
-      const arm = new THREE.Mesh(new THREE.CylinderGeometry(.012, .012, .28, 10), chrome)
-      arm.rotation.z = Math.PI / 2
-      arm.position.set(.24, .74, .34)
-      g.add(arm)
-    })
-
-    rig('grille', [0, .16, .72], g => {
-      const front = new THREE.Mesh(new THREE.CylinderGeometry(.145, .14, .12, 36), grilleMat)
-      front.rotation.x = Math.PI / 2
-      front.position.set(0, .74, .0)
-      front.castShadow = true
-      g.add(front)
-      const face = new THREE.Mesh(new THREE.CircleGeometry(.138, 36), grilleMat)
-      face.position.set(0, .74, .062)
-      g.add(face)
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(.148, .009, 8, 36), chrome)
-      ring.position.set(0, .74, .06)
-      g.add(ring)
-    })
-
-    rig('capsule', [.55, .36, .5], g => {
-      const cylinder = new THREE.Mesh(new THREE.CylinderGeometry(.1, .1, .18, 28), darkMat)
-      cylinder.rotation.x = Math.PI / 2
-      cylinder.position.set(0, .74, -.1)
-      cylinder.castShadow = true
-      g.add(cylinder)
-      const backplate = new THREE.Mesh(new THREE.CylinderGeometry(.095, .095, .008, 28), std('#c9b98a', { metalness: .8, roughness: .25 }))
-      backplate.rotation.x = Math.PI / 2
-      backplate.position.set(0, .74, -.02)
-      g.add(backplate)
-      const diaphragm = new THREE.Mesh(new THREE.CircleGeometry(.088, 32), new THREE.MeshPhysicalMaterial({
-        color: '#d8b76a', metalness: .65, roughness: .3, transparent: true, opacity: .72,
-        clearcoat: 1, clearcoatRoughness: .2, side: THREE.DoubleSide
-      }))
-      diaphragm.position.set(0, .74, -.005)
-      g.add(diaphragm)
-      const spacer = new THREE.Mesh(new THREE.TorusGeometry(.092, .007, 8, 28), chrome)
-      spacer.position.set(0, .74, .01)
-      g.add(spacer)
-    })
-
-    rig('pcb', [.45, .22, -.3], g => {
-      const board = new THREE.Mesh(new THREE.BoxGeometry(.11, .012, .22), green)
-      board.position.set(0, .74, -.36)
-      board.castShadow = true
-      g.add(board)
-      const chip = new THREE.Mesh(new THREE.BoxGeometry(.07, .018, .07), std('#1f231f', { roughness: .55 }))
-      chip.position.set(0, .755, -.33)
-      g.add(chip)
-      const trimmer = new THREE.Mesh(new THREE.CylinderGeometry(.022, .022, .018, 14), std('#8e9188', { metalness: .55, roughness: .35 }))
-      trimmer.position.set(.03, .755, -.41)
-      g.add(trimmer)
-    })
-
-    rig('connector', [0, .06, -.68], g => {
-      const housing = new THREE.Mesh(new THREE.CylinderGeometry(.1, .1, .16, 24), chrome)
-      housing.rotation.x = Math.PI / 2
-      housing.position.set(0, .74, -.56)
-      housing.castShadow = true
-      g.add(housing)
-      const insert = new THREE.Mesh(new THREE.CylinderGeometry(.085, .085, .03, 24), std('#1d211f', { roughness: .55 }))
-      insert.rotation.x = Math.PI / 2
-      insert.position.set(0, .74, -.64)
-      g.add(insert)
-      for (let i = 0; i < 3; i++) {
-        const pin = new THREE.Mesh(new THREE.CylinderGeometry(.01, .01, .04, 10), std('#d2b071', { metalness: .88, roughness: .22 }))
-        const angle = i / 3 * Math.PI * 2 + Math.PI / 2
-        pin.rotation.x = Math.PI / 2
-        pin.position.set(Math.cos(angle) * .038, .74 + Math.sin(angle) * .038, -.66)
-        g.add(pin)
+    }
+    rig('shell', [-1.0, .12, -.25], g => {
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(.43, .45, .065, 48), darkMat)
+      base.position.set(0, .045, -.22)
+      base.castShadow = base.receiveShadow = true
+      g.add(base)
+      const pad = new THREE.Mesh(new THREE.CylinderGeometry(.43, .43, .016, 40), foamMat)
+      pad.position.set(0, .012, -.22)
+      g.add(pad)
+      rod(g, [0, .07, -.28], [0, .82, -.28], .027)
+      const collar = new THREE.Mesh(new THREE.CylinderGeometry(.043, .043, .1, 20), blackMat)
+      collar.position.set(0, .45, -.28)
+      g.add(collar)
+      const pivot = new THREE.Mesh(new THREE.CylinderGeometry(.062, .062, .11, 24), blackMat)
+      pivot.rotation.z = Math.PI / 2
+      pivot.position.set(0, .82, -.28)
+      g.add(pivot)
+      rod(g, [0, .82, -.28], [0, .82, -.22], .032)
+      // Two rigid hoops, four struts and crossed elastic suspension cords.
+      for (const y of [.7, .98]) {
+        const hoop = new THREE.Mesh(new THREE.TorusGeometry(.23, .014, 8, 40), blackMat)
+        hoop.rotation.x = Math.PI / 2
+        hoop.position.y = y
+        g.add(hoop)
+        const collar = new THREE.Mesh(new THREE.TorusGeometry(.145, .008, 8, 32), darkMat)
+        collar.rotation.x = Math.PI / 2
+        collar.position.y = y
+        g.add(collar)
+      }
+      for (let i = 0; i < 4; i++) {
+        const a = i * Math.PI / 2 + Math.PI / 4
+        const x = Math.cos(a), z = Math.sin(a)
+        rod(g, [x * .23, .7, z * .23], [x * .23, .98, z * .23], .008)
+        rod(g, [x * .23, .7, z * .23], [Math.cos(a + .35) * .145, .98, Math.sin(a + .35) * .145], .004, foamMat)
+        rod(g, [x * .23, .98, z * .23], [Math.cos(a - .35) * .145, .7, Math.sin(a - .35) * .145], .004, foamMat)
+      }
+      rod(g, [0, .82, -.23], [0, .7, -.23], .012)
+      const body = new THREE.Mesh(new THREE.CylinderGeometry(.14, .14, .6, 48), bodyMat)
+      body.position.y = .88
+      body.castShadow = true
+      g.add(body)
+      const bottom = new THREE.Mesh(new THREE.CylinderGeometry(.14, .1, .08, 32), blackMat)
+      bottom.position.y = .54
+      g.add(bottom)
+      // The filter support terminates at the bottom of its frame, never in its mesh.
+      const clamp = rounded(.09, .075, .09, .012, blackMat)
+      clamp.position.set(0, .59, -.28)
+      g.add(clamp)
+      const joints = [[0, .59, -.28], [.32, .66, -.15], [.32, 1.02, .4], [0, 1.1, .4]]
+      for (let i = 0; i < joints.length - 1; i++) rod(g, joints[i], joints[i + 1], .012)
+      for (const point of joints.slice(1, 3)) {
+        const joint = new THREE.Mesh(new THREE.SphereGeometry(.026, 12, 8), blackMat)
+        joint.position.set(...point as [number, number, number])
+        g.add(joint)
+      }
+      const frame = new THREE.Mesh(new THREE.TorusGeometry(.24, .016, 10, 48), blackMat)
+      frame.position.set(0, 1.34, .4)
+      g.add(frame)
+      const filterMat = std('#353a38', { map: grilleMaps.map, roughness: .95, metalness: 0 })
+      for (const side of [-1, 1]) {
+        const mesh = new THREE.Mesh(new THREE.CircleGeometry(.23, 48), filterMat)
+        mesh.position.set(0, 1.34, .4 + side * .003)
+        if (side < 0) mesh.rotation.y = Math.PI
+        g.add(mesh)
       }
     })
-
-    addPlaque(root, 'КОНДЕНСАТОРНИЙ · настільний', 'пластини + 48 В · шок-маунт і поп-фільтр', '#3f7bb0', 1.25, .62)
-    addContact(root, .82, .82, .36, 0)
+    rig('grille', [0, .68, .08], g => {
+      const grille = new THREE.Mesh(new THREE.CylinderGeometry(.14, .14, .4, 48), grilleMat)
+      grille.position.y = 1.38
+      grille.castShadow = true
+      g.add(grille)
+      for (const y of [1.185, 1.575]) {
+        const rim = new THREE.Mesh(new THREE.TorusGeometry(.14, .008, 8, 40), darkMat)
+        rim.rotation.x = Math.PI / 2
+        rim.position.y = y
+        g.add(rim)
+      }
+      for (const x of [-.14, .14]) rod(g, [x, 1.18, 0], [x, 1.58, 0], .007)
+    })
+    rig('capsule', [.57, .35, .2], g => {
+      const capsule = new THREE.Mesh(new THREE.CylinderGeometry(.105, .105, .045, 32), darkMat)
+      capsule.rotation.x = Math.PI / 2
+      capsule.position.set(0, 1.36, 0)
+      g.add(capsule)
+      const diaphragm = new THREE.Mesh(new THREE.CircleGeometry(.095, 32), std('#c8ad6b', { metalness: .7, roughness: .4 }))
+      diaphragm.position.set(0, 1.36, .024)
+      g.add(diaphragm)
+      rod(g, [0, 1.18, 0], [0, 1.26, 0], .025)
+    })
+    rig('pcb', [.55, .05, -.4], g => {
+      const board = new THREE.Mesh(new THREE.BoxGeometry(.16, .4, .014), green)
+      board.position.y = .87
+      g.add(board)
+      const chip = rounded(.08, .1, .02, .005, darkMat)
+      chip.position.set(0, .93, .017)
+      g.add(chip)
+      const capacitor = new THREE.Mesh(new THREE.CylinderGeometry(.025, .025, .09, 16), blackMat)
+      capacitor.position.set(.04, .73, .03)
+      g.add(capacitor)
+    })
+    rig('connector', [.8, .02, .7], g => {
+      const socket = new THREE.Mesh(new THREE.CylinderGeometry(.065, .065, .12, 24), darkMat)
+      socket.position.y = .49
+      g.add(socket)
+      const plug = new THREE.Mesh(new THREE.CylinderGeometry(.065, .055, .16, 24), blackMat)
+      plug.position.y = .35
+      g.add(plug)
+      const latch = rounded(.035, .05, .02, .004, chrome)
+      latch.position.set(0, .37, .064)
+      g.add(latch)
+      rod(g, [0, .27, 0], [0, .22, 0], .025)
+      const cable = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0, .24, 0), new THREE.Vector3(.2, .11, .24),
+        new THREE.Vector3(.48, .035, .22), new THREE.Vector3(.6, .035, -.16)
+      ]), 32, .014, 8), foamMat)
+      cable.castShadow = true
+      g.add(cable)
+    })
+    addPlaque(root, 'КОНДЕНСАТОРНИЙ', '48 В · павук · поп-фільтр · XLR', '#3f7bb0', 1.3, .8, 0, .55)
+    addContact(root, 1.25, 1.25, .36, -.1)
   } else if (variant === 'lavalier') {
     /* Lavalier (lapel) mic: tiny capsule, tie clip, thin cable and 3.5 mm
      * jack, presented on a small clip stand. 1 unit ≈ 10 cm. */
@@ -1998,100 +2002,137 @@ function buildMic(variant: string, order: string[]): DeviceModel {
     addPlaque(root, 'LAVALIER · петличковий', 'кліпса на одяг · тонкий кабель · 3,5 мм', '#8f6f3f', .95, .5)
     addContact(root, .62, .55, .34, 0)
   } else {
-    /* Over-ear headset with a boom microphone. 1 unit ≈ 10 cm. */
-    rig('shell', [0, .5, 0], g => {
-      const band = new THREE.Mesh(new THREE.TorusGeometry(.44, .035, 10, 48, Math.PI), blackMat)
-      band.position.y = .5
+    /* 1 unit = 200 mm. Headset ≈210 × 200 mm; identical 80 × 96 mm
+     * earcups, 24 mm shells, inward-facing cushions and a 140 mm boom.
+     * Both cups rest on the desk; the headband joins their upper yokes. */
+    rig('shell', [0, .65, -.2], g => {
+      const band = new THREE.Mesh(new THREE.TorusGeometry(.44, .027, 10, 48, Math.PI), blackMat)
+      band.position.y = .49
+      band.scale.y = 1.12
       band.castShadow = true
       g.add(band)
-      const pad = new THREE.Mesh(new THREE.TorusGeometry(.44, .022, 8, 48, Math.PI), std('#343938', { roughness: .85 }))
-      pad.position.y = .5
-      pad.position.z = -.02
+      const pad = new THREE.Mesh(new THREE.TorusGeometry(.415, .025, 10, 48, Math.PI), foamMat)
+      pad.position.y = .49
+      pad.scale.y = 1.12
       g.add(pad)
       for (const side of [-1, 1]) {
-        const cup = new THREE.Mesh(new THREE.CylinderGeometry(.155, .155, .11, 28), blackMat)
+        const cup = new THREE.Mesh(new THREE.CylinderGeometry(.2, .2, .12, 40), blackMat)
         cup.rotation.z = Math.PI / 2
-        cup.position.set(side * .44, .5, 0)
+        cup.scale.x = 1.2
+        cup.position.set(side * .44, .25, 0)
         cup.castShadow = true
         g.add(cup)
-        const cushion = new THREE.Mesh(new THREE.TorusGeometry(.13, .035, 10, 28), std('#2a2e2d', { roughness: .9 }))
-        cushion.rotation.y = Math.PI / 2
-        cushion.position.set(side * .5, .5, 0)
+        const cushion = new THREE.Mesh(new THREE.TorusGeometry(.155, .035, 12, 40), foamMat)
+        cushion.rotation.y = side * Math.PI / 2
+        cushion.scale.y = 1.2
+        cushion.position.set(side * .365, .25, 0)
         g.add(cushion)
-        const fork = new THREE.Mesh(new THREE.BoxGeometry(.03, .16, .03), chrome)
-        fork.position.set(side * .44, .64, 0)
-        g.add(fork)
-        const disc = new THREE.Mesh(new THREE.CircleGeometry(.08, 24), std('#4a504d', { metalness: .5, roughness: .35 }))
-        disc.rotation.y = side * Math.PI / 2
-        disc.position.set(side * .5, .5, 0)
-        g.add(disc)
+        const driver = new THREE.Mesh(new THREE.CircleGeometry(.145, 36), darkMat)
+        driver.rotation.y = -side * Math.PI / 2
+        driver.scale.y = 1.2
+        driver.position.set(side * .376, .25, 0)
+        g.add(driver)
+        const cover = new THREE.Mesh(new THREE.CircleGeometry(.165, 36), bodyMat)
+        cover.rotation.y = side * Math.PI / 2
+        cover.scale.y = 1.2
+        cover.position.set(side * .501, .25, 0)
+        g.add(cover)
+        const yokeCurve = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(side * .505, .29, -.15),
+          new THREE.Vector3(side * .515, .44, -.12),
+          new THREE.Vector3(side * .44, .49, 0),
+          new THREE.Vector3(side * .515, .44, .12),
+          new THREE.Vector3(side * .505, .29, .15)
+        ])
+        const yoke = new THREE.Mesh(new THREE.TubeGeometry(yokeCurve, 24, .014, 8), darkMat)
+        g.add(yoke)
       }
-      // Boom arm from the left cup towards the mouth.
       const boomCurve = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(-.44, .48, .02),
-        new THREE.Vector3(-.42, .34, .16),
-        new THREE.Vector3(-.26, .3, .3),
-        new THREE.Vector3(-.12, .32, .36)
+        new THREE.Vector3(-.49, .22, .08),
+        new THREE.Vector3(-.48, .15, .25),
+        new THREE.Vector3(-.3, .12, .42),
+        new THREE.Vector3(-.1, .14, .44)
       ])
-      const boom = new THREE.Mesh(new THREE.TubeGeometry(boomCurve, 22, .014, 8), std('#2b2f2e', { roughness: .6 }))
+      const boom = new THREE.Mesh(new THREE.TubeGeometry(boomCurve, 28, .012, 8), darkMat)
       boom.castShadow = true
       g.add(boom)
     })
 
     rig('grille', [-.12, .18, .42], g => {
       const foam = new THREE.Mesh(new THREE.SphereGeometry(.062, 24, 16), foamMat)
-      foam.position.set(-.1, .34, .37)
-      foam.scale.set(1, 1.1, 1.3)
+      foam.position.set(-.1, .14, .44)
+      foam.scale.set(1.35, .85, .85)
       foam.castShadow = true
       g.add(foam)
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(.045, .008, 8, 24), chrome)
-      ring.rotation.y = Math.PI / 2
-      ring.position.set(-.05, .33, .34)
-      g.add(ring)
     })
 
     rig('capsule', [-.3, .3, .52], g => {
       const capsule = new THREE.Mesh(new THREE.CylinderGeometry(.028, .028, .07, 18), darkMat)
       capsule.rotation.z = Math.PI / 2
-      capsule.position.set(-.1, .33, .34)
+      capsule.position.set(-.1, .14, .44)
       capsule.castShadow = true
       g.add(capsule)
       const diaphragm = new THREE.Mesh(new THREE.CircleGeometry(.025, 20), std('#d8b76a', { metalness: .6, roughness: .35, side: THREE.DoubleSide }))
       diaphragm.rotation.y = Math.PI / 2
-      diaphragm.position.set(-.135, .33, .34)
+      diaphragm.position.set(-.135, .14, .44)
       g.add(diaphragm)
     })
 
     rig('pcb', [.52, .24, 0], g => {
       const board = new THREE.Mesh(new THREE.BoxGeometry(.012, .1, .11), green)
-      board.position.set(.44, .5, 0)
+      board.position.set(.44, .25, 0)
       board.castShadow = true
       g.add(board)
       const chip = new THREE.Mesh(new THREE.BoxGeometry(.016, .045, .045), std('#1f231f', { roughness: .55 }))
-      chip.position.set(.446, .49, .02)
+      chip.position.set(.446, .24, .02)
       g.add(chip)
       const jack = new THREE.Mesh(new THREE.CylinderGeometry(.02, .02, .05, 12), chrome)
       jack.rotation.x = Math.PI / 2
-      jack.position.set(.44, .44, -.06)
+      jack.position.set(.44, .19, -.06)
       g.add(jack)
     })
 
     rig('connector', [.45, .02, .42], g => {
       const curve = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(.44, .42, -.05),
-        new THREE.Vector3(.52, .25, -.12),
-        new THREE.Vector3(.6, .08, -.02),
-        new THREE.Vector3(.62, .05, .16)
+        new THREE.Vector3(.44, .12, -.13),
+        new THREE.Vector3(.56, .06, -.2),
+        new THREE.Vector3(.68, .035, -.05),
+        new THREE.Vector3(.62, .035, .2)
       ])
-      const cable = new THREE.Mesh(new THREE.TubeGeometry(curve, 24, .012, 8), std('#1c1f1e', { roughness: .85 }))
+      const cable = new THREE.Mesh(new THREE.TubeGeometry(curve, 28, .009, 8), foamMat)
       cable.castShadow = true
       g.add(cable)
-      const plug = new THREE.Mesh(new THREE.BoxGeometry(.07, .045, .11), std('#2b2e2c', { roughness: .55 }))
-      plug.position.set(.62, .05, .24)
+      // USB-A metal shell: 12 × 4.5 × 15 mm, joined to its strain relief.
+      const strain = rounded(.035, .032, .05, .006, darkMat)
+      strain.position.set(.62, .035, .2)
+      g.add(strain)
+      const plug = rounded(.08, .045, .11, .009, blackMat)
+      plug.position.set(.62, .035, .27)
       g.add(plug)
-      const usb = new THREE.Mesh(new THREE.BoxGeometry(.055, .022, .05), chrome)
-      usb.position.set(.62, .035, .31)
-      g.add(usb)
+      for (const y of [.024, .046]) {
+        const wall = new THREE.Mesh(new THREE.BoxGeometry(.06, .003, .075), chrome)
+        wall.position.set(.62, y, .36)
+        g.add(wall)
+      }
+      for (const x of [.5915, .6485]) {
+        const wall = new THREE.Mesh(new THREE.BoxGeometry(.003, .022, .075), chrome)
+        wall.position.set(x, .035, .36)
+        g.add(wall)
+      }
+      const tongue = new THREE.Mesh(new THREE.BoxGeometry(.047, .006, .064), darkMat)
+      tongue.position.set(.62, .031, .355)
+      g.add(tongue)
+      for (const x of [.604, .615, .626, .637]) {
+        const contact = new THREE.Mesh(new THREE.BoxGeometry(.006, .001, .027), std('#c4a15b', { metalness: .8, roughness: .35 }))
+        contact.position.set(x, .035, .365)
+        g.add(contact)
+      }
+      for (const x of [.605, .635]) {
+        const hole = new THREE.Mesh(new THREE.PlaneGeometry(.011, .013), darkMat)
+        hole.rotation.x = -Math.PI / 2
+        hole.position.set(x, .0476, .355)
+        g.add(hole)
+      }
     })
 
     addPlaque(root, 'ГАРНІТУРА · headset', 'навушники + мікрофон на штанзі', '#5b6f8f', 1.15, .62)
@@ -2135,14 +2176,14 @@ function buildMic(variant: string, order: string[]): DeviceModel {
   const camera = variant === 'lavalier'
     ? new THREE.Vector3(1.05, 1.05, 1.35)
     : variant === 'condenser'
-      ? new THREE.Vector3(1.8, 1.55, 2.05)
+      ? new THREE.Vector3(2.3, 2.1, 2.8)
       : variant === 'headset'
         ? new THREE.Vector3(1.7, 1.45, 1.95)
         : new THREE.Vector3(1.6, 1.5, 2.05)
   const target = variant === 'lavalier'
     ? new THREE.Vector3(0, .42, .1)
     : variant === 'condenser'
-      ? new THREE.Vector3(0, .55, .1)
+      ? new THREE.Vector3(0, .85, .05)
       : variant === 'headset'
         ? new THREE.Vector3(0, .55, .1)
         : new THREE.Vector3(0, .72, 0)

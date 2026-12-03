@@ -786,6 +786,7 @@ try {
     const rect = rail.getBoundingClientRect()
     return rect.left >= 0 && rect.right <= innerWidth + 1 && rect.bottom <= innerHeight + 1
   }))
+  await mobile.waitForFunction(() => window.__PERI__.read().drawCalls > 0, null, { timeout: 30000 })
   check('memory scene renders on the phone', (await mobilePeri()).drawCalls > 0)
   const phoneBuildAudit = await makeMobileAudit()
   for (let i = 0; i < 6; i++) {
