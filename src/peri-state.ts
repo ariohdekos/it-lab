@@ -115,6 +115,10 @@ export const peri = {
     })
     return true
   },
+  dragError(text: string) {
+    if (state.phase !== 'strip' && state.phase !== 'build') return
+    emit({ slips: state.slips + 1, notice: { text, kind: 'error' } })
+  },
   pick(id: string) {
     const device = currentDevice()
     const variant = currentVariant()

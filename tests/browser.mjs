@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
 import { chromium } from 'playwright-core'
 import { testAtx } from './atx-browser.mjs'
+import { testDrag } from './drag-browser.mjs'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const PORT = 4433
@@ -114,6 +115,7 @@ const startLab = async page => {
 await waitForServer()
 const browser = await launch()
 try {
+  await testDrag(browser, URL, check)
   await testAtx(browser, URL, check)
   console.log('desktop 1440x900')
   const desktop = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' })

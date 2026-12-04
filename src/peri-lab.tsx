@@ -188,6 +188,7 @@ export function PeriLab() {
     return () => { scene?.dispose() }
   }, [])
 
+  const supportsDrag = ['ram', 'hdd', 'ssd', 'usb', 'microsd'].includes(s.device)
   return (
     <div className={`per phase-${s.phase} dev-${s.device} ${started ? 'started' : 'intro'} ${fallback ? 'mode-2d' : ''} ${s.powered ? '' : 'power-off'}`}>
       <main className="per-stage" ref={hostRef}/>
@@ -313,7 +314,7 @@ export function PeriLab() {
                 </span>
               </div>
               <h2>{s.phase === 'strip' ? COPY_PERI.strip.title : buildCopy.title}</h2>
-              <p>{s.phase === 'strip' ? (fallback ? COPY_PERI.strip.text2d : COPY_PERI.strip.text) : (fallback ? buildCopy.text2d : buildCopy.text)}</p>
+              <p>{supportsDrag && !fallback ? 'Перетягніть деталь до контуру її місця. Сумістіть ключ: R або кнопка повертає деталь. Список нижче — альтернатива для клавіатури.' : s.phase === 'strip' ? (fallback ? COPY_PERI.strip.text2d : COPY_PERI.strip.text) : (fallback ? buildCopy.text2d : buildCopy.text)}</p>
               {current && (
                 <p className="per-target">
                   <span>{s.phase === 'strip' ? COPY_PERI.strip.target : buildCopy.target}</span>
@@ -329,7 +330,7 @@ export function PeriLab() {
                 onPick={id => peri.pick(id)}
               />
               <p className="per-model-hint">
-                <Mouse size={12}/> {fallback ? 'Деталі вибираються у списку — 3D вимкнено.' : 'Те саме можна зробити кліком по 3D-моделі.'}
+                <Mouse size={12}/> {fallback ? 'Деталі вибираються у списку — 3D вимкнено.' : supportsDrag ? 'Миша або палець — перетягування. Tab і Enter — кнопки.' : 'Те саме можна зробити кліком по 3D-моделі.'}
               </p>
             </div>
           )}

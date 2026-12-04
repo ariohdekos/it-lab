@@ -26,7 +26,15 @@ export function AtxLab() {
     let alive = true
     void import('./atx-scene').then(({ AtxScene }) => {
       if (!alive || !host.current) return
-      try { scene.current = new AtxScene(host.current, setBusy); scene.current.sync(latest.current, false); setReady(true) }
+      try {
+        scene.current = new AtxScene(host.current, setBusy, id => {
+          const current = latest.current
+          const updated = atxAct(current, id, Date.now())
+          latest.current = updated; setState(updated)
+          return updated.completed.length !== current.completed.length
+        }, message => setState(s => ({ ...s, errors: s.errors + 1, message })))
+        scene.current.sync(latest.current, false); setReady(true)
+      }
       catch { setFallback(true); setReady(true) }
     }).catch(() => { if (alive) { setFallback(true); setReady(true) } })
     return () => { alive = false; scene.current?.dispose(); scene.current = null }

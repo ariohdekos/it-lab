@@ -6,6 +6,7 @@ import { peri, nextBuildPart, nextStripPart, questionsOf } from './peri-state'
 import { buildBench } from './peri-bench'
 import { loadDevice, lowTier } from './peri-assets'
 import type { DeviceModel } from './peri-types'
+import { PartDrag } from './part-drag'
 
 const HIT_SLOP = 6
 const CLEARANCE = .002
@@ -58,6 +59,7 @@ export class PeriScene {
   ro: ResizeObserver
   canvas: HTMLCanvasElement
   highlight: string | null = null
+  drag: PartDrag
 
   io?: IntersectionObserver
   viewIo?: IntersectionObserver
@@ -108,6 +110,17 @@ export class PeriScene {
     this.controls.minPolarAngle = .35
     this.controls.maxPolarAngle = 1.45
     this.controls.autoRotateSpeed = .6
+    this.drag = new PartDrag(host, this.canvas, this.scene, this.camera, this.controls, () => {
+      const s = peri.get()
+      if (!this.model || !this.ready || !['ram', 'hdd', 'ssd', 'usb', 'microsd'].includes(s.device) || !['strip', 'build'].includes(s.phase)) return []
+      return [...this.model.rigs].filter(([id]) => s.phase === 'strip' ? !s.strip.includes(id) : !s.build.includes(id)).map(([id, rig]) => ({ id, object: rig.group, destination: s.phase === 'strip' ? rig.offset.clone() : new THREE.Vector3() }))
+    }, id => {
+      const removing = peri.get().phase === 'strip'
+      const accepted = peri.pick(id)
+      const rig = this.model?.rigs.get(id)
+      if (accepted && rig) rig.progress = removing ? 1 : 0
+      return accepted
+    }, text => peri.dragError(text))
 
     this.canvas.addEventListener('pointerdown', this.downHandler)
     this.canvas.addEventListener('pointerup', this.upHandler)
@@ -451,7 +464,8 @@ export class PeriScene {
       return
     }
     if (this.model && !this.loading) {
-      this.sync(dt)
+      if (!this.drag.held) this.sync(dt)
+      this.drag.update()
       this.controls.update()
       this.renderer.render(this.scene, this.camera)
     }
@@ -591,6 +605,7 @@ export class PeriScene {
       if (Math.abs(rig.progress - target) > .004) settled = false
     })
     return {
+      drag: this.drag.diagnostics(),
       state: structuredClone(state),
       device: this.device,
       variant: this.variant,
@@ -611,6 +626,7 @@ export class PeriScene {
   }
 
   dispose() {
+    this.drag.dispose()
     this.disposed = true
     this.loadToken++
     this.io?.disconnect()

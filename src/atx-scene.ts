@@ -2,6 +2,7 @@ import * as T from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import type { AtxId, AtxState } from './atx'
+import { PartDrag } from './part-drag'
 
 type V = [number, number, number]
 type Solid = { id: string; box: T.Box3 }
@@ -18,6 +19,7 @@ export class AtxScene {
   solids: Solid[] = []
   private cables: { id: string; points: V[]; radius: number }[] = []
   private materials = new Map<string, T.MeshStandardMaterial>()
+  private labelSheet: { canvas: HTMLCanvasElement; texture: T.CanvasTexture; material: T.MeshBasicMaterial; rows: number } | null = null
   private frame = 0
   private observer: ResizeObserver
   private visible = true
@@ -30,7 +32,8 @@ export class AtxScene {
   private targets = new Map<AtxId, T.Vector3>()
   private onBusy: (busy: boolean) => void
   private led: T.MeshStandardMaterial
-  constructor(private host: HTMLElement, onBusy: (busy: boolean) => void) {
+  private drag: PartDrag
+  constructor(private host: HTMLElement, onBusy: (busy: boolean) => void, onDrop: (id: AtxId) => boolean, onReject: (text: string) => void) {
     this.onBusy = onBusy
     this.renderer = new T.WebGLRenderer({ antialias: true, alpha: false })
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5))
@@ -51,9 +54,15 @@ export class AtxScene {
     this.observer = new ResizeObserver(() => { this.resize() }); this.observer.observe(host)
     this.visibility = new IntersectionObserver(entries => { this.visible = entries[0].isIntersecting }); this.visibility.observe(host)
     this.resize(); this.view()
+    this.drag = new PartDrag(host, this.renderer.domElement, this.scene, this.camera, this.controls, () => {
+      const state = this.state
+      if (!state || this.busy || !['build', 'strip'].includes(state.phase)) return []
+      return [...this.homes].filter(([id]) => state.phase === 'strip' ? state.completed.includes(id) : !state.completed.includes(id)).map(([id, home]) => ({ id, object: this.groups.get(id)!, destination: state.phase === 'strip' ? home.clone() : new T.Vector3(), axis: new T.Vector3(1, 0, 0) }))
+    }, id => onDrop(id as AtxId), onReject)
     const render = () => {
       this.frame = requestAnimationFrame(render)
       if (!this.visible || document.hidden) return
+      this.drag.update()
       this.controls.update()
       this.renderer.render(this.scene, this.camera)
     }
@@ -81,11 +90,18 @@ export class AtxScene {
     for (let i = 1; i < points.length; i++) curve.add(new T.LineCurve3(new T.Vector3(...points[i - 1]), new T.Vector3(...points[i])))
     g.add(new T.Mesh(new T.TubeGeometry(curve, points.length * 12, radius, 6, false), this.mat(color)))
   }
-  private label(g: T.Group, text: string, p: V, width: number) {
-    const c = document.createElement('canvas'); c.width = 512; c.height = 64
-    const ctx = c.getContext('2d')!; ctx.fillStyle = '#e4e7db'; ctx.font = 'bold 30px Arial'; ctx.textAlign = 'center'; ctx.fillText(text, 256, 43)
-    const texture = new T.CanvasTexture(c); texture.colorSpace = T.SRGBColorSpace
-    const mesh = new T.Mesh(new T.PlaneGeometry(width, width / 8), new T.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false, side: T.DoubleSide }))
+  private label(g: T.Group, text: string, p: V, width: number, color = '#e4e7db') {
+    if (!this.labelSheet) {
+      const canvas = document.createElement('canvas'); canvas.width = 512; canvas.height = 2048
+      const texture = new T.CanvasTexture(canvas); texture.colorSpace = T.SRGBColorSpace
+      this.labelSheet = { canvas, texture, rows: 0, material: new T.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false, side: T.DoubleSide }) }
+    }
+    const sheet = this.labelSheet, row = sheet.rows++
+    const ctx = sheet.canvas.getContext('2d')!; ctx.fillStyle = color; ctx.font = 'bold 30px Arial'; ctx.textAlign = 'center'; ctx.fillText(text, 256, row * 64 + 43)
+    sheet.texture.needsUpdate = true
+    const geometry = new T.PlaneGeometry(width, width / 8), uv = geometry.getAttribute('uv')
+    for (let i = 0; i < uv.count; i++) uv.setY(i, 1 - (row + 1 - uv.getY(i)) / 32)
+    const mesh = new T.Mesh(geometry, sheet.material)
     mesh.rotation.y = Math.PI / 2; mesh.position.set(...p); g.add(mesh)
   }
   private fan(g: T.Group, p: V, radius: number, axis: 'x' | 'z') {
@@ -175,10 +191,21 @@ export class AtxScene {
       }
     })
     this.rig('m2', g => {
-      this.box(g, [1.2, 22, 80], [-59.8, 220, -56], '#344d43', true)
-      for (const z of [-75, -50, -28]) this.box(g, [2.8, 17, 15], [-57.8, 220, z], '#202926')
-      this.label(g, 'NVMe 1 TB', [-56.2, 220, -56], 60)
-      this.cylinder(g, 3, 2, [-58, 220, -95], '#aeb5b6')
+      this.box(g, [1.2, 22, 76], [-59.8, 220, -58], '#344d43', true)
+      // Separate edge segments leave a physical M-key notch at the socket end.
+      for (const [y, height] of [[215.5, 13], [227.5, 7]]) {
+        this.box(g, [1.2, height, 4], [-59.8, y, -18], '#344d43')
+        for (let dy = -height / 2 + .65; dy < height / 2; dy += 1.1) this.box(g, [.15, .65, 3.6], [-59.12, y + dy, -18], '#bda16b')
+      }
+      for (const z of [-75, -52]) this.box(g, [2, 17, 18], [-58.2, 220, z], '#202926')
+      this.box(g, [1.8, 12, 12], [-58.3, 220, -31], '#202926')
+      this.label(g, 'NAND', [-57.15, 220, -75], 17)
+      this.label(g, 'CTRL', [-57.35, 220, -31], 11)
+      this.box(g, [.15, 15, 20], [-57.12, 220, -52], '#d9ddce')
+      this.label(g, 'NVMe 1 TB', [-57, 220, -52], 19, '#202926')
+      for (const y of [211, 229]) for (const z of [-66, -40]) this.box(g, [.9, 1.2, 2], [-58.75, y, z], '#bda16b')
+      const eye = new T.Mesh(new T.TorusGeometry(2, .65, 6, 16), this.mat('#bda16b')); eye.rotation.y = Math.PI / 2; eye.position.set(-59, 220, -93); g.add(eye)
+      this.cylinder(g, 2, 1.4, [-58.5, 220, -93], '#aeb5b6')
     })
     this.rig('paste', g => this.cylinder(g, 8, .3, [-54.8, 315, -68], '#8e9592'))
     this.rig('cooler', g => {
@@ -195,9 +222,24 @@ export class AtxScene {
     })
     this.rig('sata', g => {
       this.box(g, [3, 110, 80], [83, 76, 83], '#596460', true)
-      this.box(g, [7, 100, 70], [88, 76, 83], '#303936', true)
-      this.label(g, 'SATA SSD · 1 TB', [92, 76, 83], 68)
-      this.box(g, [3, 10, 34], [89, 22, 83], '#bda16b')
+      this.box(g, [6, 100, 70], [87.5, 76, 83], '#303936', true)
+      this.box(g, [1, 99, 69], [91, 76, 83], '#aeb5b6', true)
+      this.box(g, [.15, 64, 51], [91.58, 78, 83], '#d9ddce')
+      this.label(g, 'SOLID STATE DRIVE', [91.7, 97, 83], 47, '#202926')
+      this.label(g, '2.5” SATA SSD', [91.7, 84, 83], 47, '#202926')
+      this.label(g, '1 TB · SATA 6 Gb/s', [91.7, 72, 83], 47, '#202926')
+      this.label(g, '100 × 70 × 7 mm', [91.7, 58, 83], 42, '#202926')
+      for (const y of [32, 120]) for (const z of [54, 112]) {
+        this.cylinder(g, 1.7, .6, [91.6, y, z], '#303936')
+        this.box(g, [.1, .45, 2], [91.95, y, z], '#aeb5b6')
+      }
+      for (const z of [49, 117]) for (const y of [45, 107]) this.cylinder(g, 1.5, .3, [88, y, z], '#aeb5b6', 'z')
+      for (const [z, width, pins] of [[70, 11, 7], [92, 23, 15]]) {
+        this.box(g, [5, 5, width], [88, 23.5, z], '#202926')
+        this.box(g, [1, 2.6, width - 2], [90, 23.5, z], '#344d43')
+        for (let i = 0; i < pins; i++) this.box(g, [.2, 2, .65], [90.6, 23.5, z - (pins - 1) * .65 + i * 1.3], '#bda16b')
+        this.box(g, [2, 2.6, 1], [89.5, 23.5, z + width / 2 - .5], '#202926')
+      }
     })
     this.rig('gpu', g => {
       this.box(g, [116, 2, 260], [2, 189, -60], '#344d43', true)
@@ -261,7 +303,8 @@ export class AtxScene {
       g.updateMatrixWorld(true)
       const buckets = new Map<T.Material, { meshes: T.Mesh[]; geometries: T.BufferGeometry[] }>()
       g.traverse(o => {
-        if (!(o instanceof T.Mesh) || Array.isArray(o.material) || !(o.material instanceof T.MeshStandardMaterial) || o.material.transparent) return
+        if (!(o instanceof T.Mesh) || Array.isArray(o.material)) return
+        if (o.material !== this.labelSheet?.material && (!(o.material instanceof T.MeshStandardMaterial) || o.material.transparent)) return
         const entry = buckets.get(o.material) ?? { meshes: [], geometries: [] }
         entry.meshes.push(o); entry.geometries.push(o.geometry.clone().applyMatrix4(o.matrixWorld)); buckets.set(o.material, entry)
       })
@@ -280,17 +323,21 @@ export class AtxScene {
   view(close = this.close) {
     this.close = close
     const mobile = this.host.clientWidth < 600
-    const targetX = this.exploded ? -330 : 0
+    const workspace = this.exploded || this.state?.phase === 'build' || this.state?.phase === 'strip'
+    const targetX = workspace && !close ? -330 : 0
     this.controls.target.set(targetX, 220, 0)
-    const distance = this.exploded ? 1.9 : close ? 1 : 1.18
+    const distance = workspace && !close ? 1.9 : close ? 1 : 1.18
     this.camera.position.set(targetX + 850 * distance, 580 * distance, 780 * distance)
-    if (this.exploded) this.camera.position.set(600, 1650, 1500)
-    if (mobile && this.exploded) this.camera.position.multiplyScalar(1.25)
+    if (workspace && !close) this.camera.position.set(1500, 1000, 900)
+    if (mobile && workspace && !close) this.camera.position.multiplyScalar(1.25)
     this.controls.update()
   }
   setExploded(exploded: boolean) { this.exploded = exploded; if (this.state) this.sync(this.state, false); this.view(false) }
   sync(state: AtxState, animate = true) {
+    const phaseChanged = this.state?.phase !== state.phase
+    if (phaseChanged || this.drag?.held) this.drag?.abort()
     this.cancelMove?.(); this.state = state
+    if (phaseChanged) this.view(false)
     const intro = state.phase === 'intro'
     for (const [id, g] of this.groups) {
       const has = intro || state.completed.includes(id)
@@ -346,9 +393,10 @@ export class AtxScene {
         }
       }
     }
-    return { drawCalls: this.renderer.info.render.calls, triangles: this.renderer.info.render.triangles, dpr: this.renderer.getPixelRatio(), busy: this.busy, collisions: [...new Set(collisions)], bounds: boxes.map(b => ({ id: b.id, min: b.box.min.toArray(), max: b.box.max.toArray() })) }
+    return { drag: this.drag.diagnostics(), drawCalls: this.renderer.info.render.calls, triangles: this.renderer.info.render.triangles, dpr: this.renderer.getPixelRatio(), busy: this.busy, collisions: [...new Set(collisions)], bounds: boxes.map(b => ({ id: b.id, min: b.box.min.toArray(), max: b.box.max.toArray() })) }
   }
   dispose() {
+    this.drag.dispose()
     this.cancelMove?.(); cancelAnimationFrame(this.frame); this.observer.disconnect(); this.visibility.disconnect(); this.controls.dispose()
     this.scene.traverse(o => { if (o instanceof T.Mesh || o instanceof T.LineSegments) { o.geometry.dispose(); const mats = Array.isArray(o.material) ? o.material : [o.material]; for (const m of mats) { (m as T.MeshStandardMaterial).map?.dispose(); m.dispose() } } })
     this.renderer.dispose(); this.renderer.domElement.remove()

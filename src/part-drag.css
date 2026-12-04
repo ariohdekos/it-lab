@@ -1,0 +1,12 @@
+.part-drag-tools { position: absolute; z-index: 8; bottom: 110px; right: 16px; width: min(360px, calc(100% - 32px)); box-sizing: border-box; padding: 10px; border: 1px solid #bac4b4; border-radius: 7px; background: #f7f5ecf2; color: #303936; display: flex; flex-wrap: wrap; gap: 6px; pointer-events: auto; }
+.part-drag-tools[hidden] { display: none; }
+.part-drag-tools span { flex: 1 0 100%; font: 11px/1.5 Arial, sans-serif; }
+.part-drag-tools button { min-height: 44px; padding: 6px 10px; font-size: 11px; border: 1px solid #bdc4b5; border-radius: 4px; background: #fffdf6; }
+.part-drag-tools button:focus-visible { outline: 3px solid #b76036; outline-offset: 2px; }
+@media (max-width: 760px) {
+  .part-drag-tools { bottom: 10px; right: 10px; width: calc(100% - 20px); padding: 6px; }
+  .atx-active .atx-visual { height: 440px; }
+  .atx-active .atx-caption { display: none; }
+  .per > .part-drag-tools { top: 38svh; bottom: auto; }
+  .per.started:has(> .part-drag-tools:not([hidden])) .per-rail { max-height: 43svh; }
+}
