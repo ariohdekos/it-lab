@@ -19,15 +19,17 @@
 .atx-modes button[aria-checked=true] { background: #354c40; color: #fff; border-color: #354c40; }
 .atx-hero.hero .atx-mode-note { font-size: 11px; line-height: 1.6; min-height: 36px; }
 .atx-basic { display: block; font-size: 12px; line-height: 1.6; margin-top: 22px; color: #855037; }
-.atx-visual { position: relative; min-height: 0; overflow: hidden; background: #e7e4da; }
-.atx-canvas { position: absolute; inset: 0; }
+.atx-visual { position: relative; min-width: 0; min-height: 0; overflow: hidden; background: #e7e4da; display: grid; grid-template-rows: auto minmax(0, 1fr) auto auto; }
+.atx-canvas { position: relative; min-height: 0; min-width: 0; grid-row: 2; }
 .atx-canvas canvas { display: block; touch-action: none; }
-.atx-view-tools { position: absolute; top: 15px; left: 16px; right: 16px; display: flex; flex-wrap: wrap; gap: 6px; }
+.atx-view-tools { grid-row: 1; padding: 10px 16px; display: flex; flex-wrap: wrap; gap: 6px; }
 .atx-view-tools button, .atx-result button { display: inline-flex; align-items: center; gap: 5px; background: #faf8eff0; border: 1px solid #bbbfae; border-radius: 5px; padding: 10px; font-size: 11px; }
-.atx-caption { position: absolute; bottom: 22px; left: 24px; display: flex; flex-direction: column; gap: 5px; pointer-events: none; }
-.atx-caption b { font-size: 20px; white-space: nowrap; }
-.atx-caption span { font-size: 11px; }
-.atx-caption small { font-size: 10px; color: #58635b; }
+.atx-caption { grid-row: 4; display: flex; flex-direction: column; gap: 5px; padding: 14px 20px; min-width: 0; border-top: 1px solid #c4c8bb; background: #f7f5ed; color: #303936; overflow-wrap: anywhere; }
+.atx-caption b { font-size: 20px; line-height: 1.25; }
+.atx-caption span { font-size: 11px; line-height: 1.5; }
+.atx-caption small { font-size: 11px; color: #48564c; line-height: 1.5; max-width: 480px; }
+.atx-visual > .part-drag-tools { position: static; grid-row: 3; width: auto; height: 104px; margin: 0; border-radius: 0; border-width: 1px 0 0; padding: 8px 16px; }
+.atx-active .part-drag-tools[hidden] { display: flex; visibility: hidden; }
 .atx-workflow h1 { font-size: 28px; line-height: 1.25; font-weight: 550; margin: 15px 0; }
 .atx-workflow progress { width: 100%; height: 5px; accent-color: #bc5935; }
 .atx-score { display: flex; justify-content: space-between; font-size: 12px; margin: 12px 0; }
@@ -57,13 +59,13 @@
   .atx-hero.hero .hero-actions > button { flex: 1 0 145px; }
   .atx-modes { margin-top: 16px; }
   .atx-basic { margin-top: 14px; }
-  .atx-visual { height: 410px; flex-shrink: 0; }
-  .atx-active .atx-visual { order: -1; position: sticky; top: 0; height: 330px; z-index: 2; }
+  .atx-visual { height: 470px; flex-shrink: 0; }
+  .atx-active .atx-visual { order: -1; position: sticky; top: 0; height: 540px; z-index: 2; }
   .atx-active .atx-copy { padding-top: 20px; }
-  .atx-caption { bottom: 8px; left: 10px; right: 10px; background: #edeae1e8; padding: 8px; border-radius: 4px; }
+  .atx-caption { padding: 10px 14px; }
   .atx-caption b { font-size: 16px; }
-  .atx-caption small { max-width: 310px; line-height: 1.4; }
-  .atx-view-tools { left: 10px; right: 10px; top: 10px; }
+  .atx-caption small { line-height: 1.4; }
+  .atx-view-tools { padding: 8px 10px; }
   .atx-view-tools button { font-size: 9px; padding: 8px; }
   .atx-workflow h1 { font-size: 24px; }
 }

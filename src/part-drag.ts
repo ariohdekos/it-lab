@@ -60,10 +60,10 @@ export class PartDrag {
     const hits = parts.flatMap(part => this.ray.intersectObject(part.object, true).map(hit => ({ part, distance: hit.distance }))).sort((a, b) => a.distance - b.distance)
     // A small pick tolerance makes thin edge-on boards usable by finger without
     // extending the snap radius or accepting a release outside the socket.
-    if (!hits.length) for (const [dx, dy] of [[-6, 0], [6, 0], [0, -6], [0, 6]]) {
+    if (!hits.length) search: for (const radius of [2, 4, 6]) for (const [dx, dy] of [[-radius, 0], [radius, 0], [0, -radius], [0, radius], [-radius, -radius], [radius, -radius], [-radius, radius], [radius, radius]]) {
       this.cast(e.clientX + dx, e.clientY + dy)
       const nearby = parts.flatMap(part => this.ray.intersectObject(part.object, true).map(hit => ({ part, distance: hit.distance }))).sort((a, b) => a.distance - b.distance)
-      if (nearby.length) { hits.push(nearby[0]); break }
+      if (nearby.length) { hits.push(nearby[0]); break search }
     }
     this.cast(e.clientX, e.clientY)
     const part = hits[0]?.part

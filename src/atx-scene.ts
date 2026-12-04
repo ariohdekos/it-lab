@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import type { AtxId, AtxState } from './atx'
 import { PartDrag } from './part-drag'
 
@@ -27,6 +28,7 @@ export class AtxScene {
   private state: AtxState | null = null
   private exploded = false
   private close = false
+  private inspection: 'board' | 'sata' | null = null
   private busy = false
   private cancelMove: (() => void) | null = null
   private targets = new Map<AtxId, T.Vector3>()
@@ -90,17 +92,22 @@ export class AtxScene {
     for (let i = 1; i < points.length; i++) curve.add(new T.LineCurve3(new T.Vector3(...points[i - 1]), new T.Vector3(...points[i])))
     g.add(new T.Mesh(new T.TubeGeometry(curve, points.length * 12, radius, 6, false), this.mat(color)))
   }
-  private label(g: T.Group, text: string, p: V, width: number, color = '#e4e7db') {
+  private label(g: T.Group, text: string, p: V, width: number, color = '#e4e7db', height = width / 8) {
     if (!this.labelSheet) {
-      const canvas = document.createElement('canvas'); canvas.width = 512; canvas.height = 2048
+      const canvas = document.createElement('canvas'); canvas.width = 512; canvas.height = 4096
       const texture = new T.CanvasTexture(canvas); texture.colorSpace = T.SRGBColorSpace
       this.labelSheet = { canvas, texture, rows: 0, material: new T.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false, side: T.DoubleSide }) }
     }
     const sheet = this.labelSheet, row = sheet.rows++
-    const ctx = sheet.canvas.getContext('2d')!; ctx.fillStyle = color; ctx.font = 'bold 30px Arial'; ctx.textAlign = 'center'; ctx.fillText(text, 256, row * 64 + 43)
+    const ctx = sheet.canvas.getContext('2d')!; ctx.fillStyle = color; ctx.font = 'bold 48px Arial'; ctx.textAlign = 'center'
+    ctx.fillText(text, 256, row * 64 + 48, 480)
     sheet.texture.needsUpdate = true
-    const geometry = new T.PlaneGeometry(width, width / 8), uv = geometry.getAttribute('uv')
-    for (let i = 0; i < uv.count; i++) uv.setY(i, 1 - (row + 1 - uv.getY(i)) / 32)
+    const geometry = new T.PlaneGeometry(width, height), uv = geometry.getAttribute('uv')
+    const textWidth = Math.min(480, ctx.measureText(text).width) + 4
+    for (let i = 0; i < uv.count; i++) {
+      uv.setX(i, .5 + (uv.getX(i) - .5) * textWidth / 512)
+      uv.setY(i, 1 - (row + 1 - uv.getY(i)) / 64)
+    }
     const mesh = new T.Mesh(geometry, sheet.material)
     mesh.rotation.y = Math.PI / 2; mesh.position.set(...p); g.add(mesh)
   }
@@ -117,7 +124,12 @@ export class AtxScene {
   }
   private connector(g: T.Group, p: V, rows: number, cols: number, title?: string) {
     this.box(g, [9, rows * 4.2 + 3, cols * 4.2 + 3], p, '#202926')
-    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) this.box(g, [1, 2.5, 2.5], [p[0] + 5, p[1] + (r - (rows - 1) / 2) * 4.2, p[2] + (c - (cols - 1) / 2) * 4.2], '#bda16b')
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+      const y = p[1] + (r - (rows - 1) / 2) * 4.2, z = p[2] + (c - (cols - 1) / 2) * 4.2
+      this.box(g, [.3, 3.3, 3.3], [p[0] + 4.65, y, z], '#596460')
+      this.box(g, [.35, 2.6, 2.6], [p[0] + 4.85, y, z], '#202926')
+      this.box(g, [.2, 1, 1], [p[0] + 5.1, y, z], '#bda16b')
+    }
     this.box(g, [4, 3, 6], [p[0] + 4, p[1] + rows * 2.1 + 2, p[2]], '#596460')
     if (title) this.label(g, title, [p[0] + 5.6, p[1] + 13, p[2]], 40)
   }
@@ -153,28 +165,110 @@ export class AtxScene {
     })
     this.rig('board', g => {
       this.box(g, [1.6, 305, 244], [-63.7, 267.5, -55], '#344d43', true)
-      // Socket surrounds, not a solid box occupying the CPU seat.
-      for (const y of [290, 340]) this.box(g, [8, 4, 54], [-59, y, -68], '#aeb5b6')
-      for (const z of [-95, -41]) this.box(g, [8, 54, 4], [-59, 315, z], '#aeb5b6')
-      this.line(g, [[-54, 342, -35], [-54, 288, -35], [-54, 284, -42]], 1.5, '#aeb5b6')
-      for (const z of [5, 22, 39, 56]) {
-        for (const dz of [-3, 3]) this.box(g, [7, 137, 2], [-59, 310, z + dz], '#202926')
-        for (const y of [240, 380]) this.box(g, [12, 5, 7], [-56, y, z], '#aeb5b6')
+      // Recessed LGA contact field stays behind the installed CPU substrate.
+      this.box(g, [.6, 46, 46], [-62.5, 315, -68], '#202926')
+      for (let y = 295; y <= 335; y += 2.4) for (let z = -88; z <= -48; z += 2.4) {
+        if (Math.abs(y - 315) < 7 && Math.abs(z + 68) < 7) continue
+        this.box(g, [.18, .9, 1.2], [-62.1, y, z], '#bda16b')
       }
-      for (const y of [194, 186]) this.box(g, [8, 2, 150], [-58, y, -78], '#202926')
-      this.box(g, [10, 22, 8], [-57, 220, -12], '#202926')
-      this.cylinder(g, 3, 3, [-60, 220, -96], '#bda16b')
+      for (const y of [289, 341]) this.box(g, [7, 5, 58], [-59.4, y, -68], '#202926')
+      for (const z of [-96, -40]) this.box(g, [7, 57, 4], [-59.4, 315, z], '#202926')
+      for (const y of [291, 339]) this.box(g, [2, 4, 52], [-54.8, y, -68], '#aeb5b6')
+      for (const z of [-93, -43]) this.box(g, [2, 50, 4], [-54.8, 315, z], '#aeb5b6')
+      this.cylinder(g, 2, 42, [-56, 342, -68], '#aeb5b6', 'z')
+      this.line(g, [[-54, 342, -35], [-54, 288, -35], [-54, 284, -42]], 1.3, '#aeb5b6')
+      this.box(g, [3, 9, 4], [-54, 285, -41], '#202926')
+      for (const y of [288, 342]) for (const z of [-96, -40]) this.cylinder(g, 1.5, 1, [-55, y, z], '#aeb5b6')
+      this.label(g, 'LGA / CPU', [-62.7, 278, -70], 27)
+      for (const [index, z] of [5, 22, 39, 56].entries()) {
+        this.box(g, [1.8, 139, 8], [-61.9, 310, z], '#202926')
+        for (const dz of [-3, 3]) this.box(g, [9, 137, 2], [-58.3, 310, z + dz], '#202926')
+        for (let y = 246; y < 375; y += 2) for (const dz of [-1.7, 1.7]) this.box(g, [3.5, .65, .28], [-58.6, y, z + dz], '#bda16b')
+        this.box(g, [5, 2, 4], [-60, 303, z], '#202926')
+        for (const y of [239, 381]) {
+          this.box(g, [10, 6, 8], [-58, y, z], '#202926')
+          const latch = this.box(g, [7, 7, 6], [-53, y, z], '#596460')
+          latch.rotation.z = y < 310 ? -.22 : .22
+          this.cylinder(g, 1.2, 8.4, [-57, y, z], '#aeb5b6', 'z')
+        }
+        this.label(g, ['A1', 'A2', 'B1', 'B2'][index], [-62.7, 231, z], 7)
+      }
+      this.label(g, 'DDR5', [-62.7, 398, 31], 25)
+      for (const [y, z, length] of [[190, -78, 150], [166, -126, 42], [130, -119, 42]]) {
+        this.box(g, [1.8, 10, length + 4], [-61.9, y, z], '#202926')
+        for (const dy of [-4, 4]) this.box(g, [9, 2, length], [-58.3, y + dy, z], '#202926')
+        for (const end of [-1, 1]) this.box(g, [9, 8, 2], [-58.3, y, z + end * length / 2], '#202926')
+        for (let dz = -length / 2 + 3; dz < length / 2 - 2; dz += 2) for (const dy of [-2.7, 2.7]) this.box(g, [3, .3, .65], [-58.5, y + dy, z + dz], '#bda16b')
+        this.box(g, [5, 6, 2], [-59, y, z - length / 2 + 17], '#202926')
+        if (length > 100) {
+          this.box(g, [8, 12, 9], [-57.5, y, z + length / 2 + 5], '#596460')
+          this.box(g, [2, 5, 6], [-52.5, y + 4, z + length / 2 + 5], '#202926')
+        }
+      }
+      this.label(g, 'PCIe x16', [-62.7, 203, -120], 31)
+      this.label(g, 'PCIe x1', [-62.7, 153, -120], 24)
+      // M-key socket: floor, roof and end walls, rather than a solid plug.
+      this.box(g, [1.5, 25, 8], [-62.1, 220, -12], '#202926')
+      this.box(g, [1.6, 25, 8], [-56.8, 220, -12], '#202926')
+      for (const y of [207, 233]) this.box(g, [6.8, 2, 8], [-59.4, y, -12], '#202926')
+      this.box(g, [3, 2, 6], [-59.5, 223.5, -13], '#202926')
+      for (let y = 209; y < 232; y += 1.2) {
+        if (y > 222 && y < 225) continue
+        this.box(g, [.35, .65, 5], [-60.8, y, -13], '#bda16b')
+      }
+      this.cylinder(g, 2.8, 2, [-61.7, 220, -93], '#bda16b', 'x', 6)
+      this.label(g, 'M.2 / 2280', [-62.7, 239, -71], 30)
       this.box(g, [13, 70, 30], [-56, 320, -135], '#596460', true)
-      for (let y = 289; y < 351; y += 7) this.box(g, [3, 2, 30], [-48, y, -135], '#aeb5b6')
+      for (let y = 289; y < 351; y += 5) this.box(g, [5, 1.5, 30], [-47, y, -135], '#aeb5b6')
+      this.box(g, [10, 20, 75], [-57.5, 390, -70], '#596460')
+      for (let z = -104; z < -35; z += 5) this.box(g, [5, 20, 1.5], [-50, 390, z], '#aeb5b6')
+      for (let y = 294; y < 345; y += 12) {
+        this.box(g, [5, 8, 8], [-60, y, -110], '#202926')
+        this.cylinder(g, 2.8, 7, [-59, y, -103], '#aeb5b6')
+      }
       this.box(g, [12, 35, 40], [-56, 145, -25], '#596460', true)
-      for (const y of [275, 320, 370]) this.box(g, [27, 35, 15], [-48, y, -168], '#aeb5b6', true)
-      this.connector(g, [-56, 312, 69], 12, 2, '24-pin')
-      this.connector(g, [-56, 407, -128], 2, 4, 'CPU')
-      this.connector(g, [-56, 396, -20], 1, 4, 'FAN')
-      this.connector(g, [-56, 132, 54], 2, 5, 'F_PANEL')
-      for (let i = 0; i < 8; i++) this.cylinder(g, 3.2, 10, [-57, 365, -115 + i * 8], '#aeb5b6')
-      for (const y of [125, 267, 410]) for (const z of [-165, -54, 55]) this.cylinder(g, 3.5, 2, [-61.8, y, z], '#aeb5b6')
-      this.label(g, 'ATX · DDR5', [-61.5, 255, -50], 85)
+      for (let z = -42; z < -7; z += 5) this.box(g, [2, 31, 1.5], [-49, 145, z], '#aeb5b6')
+      for (const y of [275, 320, 370]) {
+        this.box(g, [27, 35, 15], [-48, y, -168], '#aeb5b6', true)
+        for (const dy of [-9, 9]) {
+          this.box(g, [16, 6, .6], [-46, y + dy, -175.8], '#202926')
+          this.box(g, [11, 1.5, .8], [-46, y + dy, -176.2], '#344d43')
+          for (const dx of [-4, -1.3, 1.3, 4]) this.box(g, [1, .5, .4], [-46 + dx, y + dy, -176.7], '#bda16b')
+        }
+        this.box(g, [14, 26, .3], [-34.4, y, -168], '#202926').rotation.y = Math.PI / 2
+      }
+      this.connector(g, [-56, 312, 69], 12, 2)
+      this.connector(g, [-56, 407, -128], 2, 4)
+      this.connector(g, [-56, 396, -20], 1, 4)
+      this.connector(g, [-56, 132, 54], 2, 5)
+      this.label(g, 'ATX 24P', [-62.7, 350, 53], 22)
+      this.label(g, 'EPS 8P', [-62.7, 418, -128], 22)
+      this.label(g, 'CPU FAN', [-62.7, 408, -17], 22)
+      this.label(g, 'F_PANEL', [-62.7, 119, 49], 24)
+      for (const y of [148, 164]) {
+        this.box(g, [9, 12, 17], [-58, y, 54], '#202926')
+        this.box(g, [.4, 7, 12], [-53.3, y, 54], '#303936')
+        this.box(g, [.5, 4, 9], [-53, y - 1, 54], '#bda16b')
+        this.box(g, [.6, 3, 3], [-52.9, y + 2, 59], '#202926')
+      }
+      this.label(g, 'SATA', [-62.7, 177, 54], 19)
+      this.cylinder(g, 12, 3, [-61.3, 252, -125], '#202926')
+      this.cylinder(g, 10, 2.5, [-58.6, 252, -125], '#aeb5b6')
+      for (const y of [241, 263]) this.box(g, [4, 3, 7], [-58.5, y, -125], '#202926')
+      this.box(g, [.7, 3, 8], [-57, 252, -117], '#aeb5b6')
+      this.label(g, '+  CR2032', [-57.25, 252, -126], 16, '#202926')
+      for (let i = 0; i < 8; i++) {
+        this.cylinder(g, 3.2, 10, [-57, 365, -115 + i * 8], '#202926')
+        this.cylinder(g, 2.9, .7, [-51.6, 365, -115 + i * 8], '#aeb5b6')
+        this.box(g, [.1, .5, 3], [-51.2, 365, -115 + i * 8], '#202926')
+      }
+      for (const y of [125, 267, 410]) for (const z of [-165, -54, 55]) {
+        this.cylinder(g, 3.5, 1.2, [-62.2, y, z], '#bda16b')
+        this.cylinder(g, 2.1, 1.3, [-60.9, y, z], '#aeb5b6')
+        this.box(g, [.15, .6, 2.7], [-60.2, y, z], '#202926')
+      }
+      for (let z = -150; z < -55; z += 6) this.box(g, [.08, 15, .25], [-62.84, 270, z], '#596460')
+      this.label(g, 'ATX REV 1.0', [-62.7, 119, -65], 30)
     })
     this.rig('cpu', g => {
       this.box(g, [2, 45, 45], [-61, 315, -68], '#344d43', true)
@@ -221,24 +315,38 @@ export class AtxScene {
       this.connector(g, [-46, 396, -20], 1, 4)
     })
     this.rig('sata', g => {
-      this.box(g, [3, 110, 80], [83, 76, 83], '#596460', true)
-      this.box(g, [6, 100, 70], [87.5, 76, 83], '#303936', true)
-      this.box(g, [1, 99, 69], [91, 76, 83], '#aeb5b6', true)
-      this.box(g, [.15, 64, 51], [91.58, 78, 83], '#d9ddce')
-      this.label(g, 'SOLID STATE DRIVE', [91.7, 97, 83], 47, '#202926')
-      this.label(g, '2.5” SATA SSD', [91.7, 84, 83], 47, '#202926')
-      this.label(g, '1 TB · SATA 6 Gb/s', [91.7, 72, 83], 47, '#202926')
-      this.label(g, '100 × 70 × 7 mm', [91.7, 58, 83], 42, '#202926')
-      for (const y of [32, 120]) for (const z of [54, 112]) {
-        this.cylinder(g, 1.7, .6, [91.6, y, z], '#303936')
-        this.box(g, [.1, .45, 2], [91.95, y, z], '#aeb5b6')
+      for (const z of [44, 120]) {
+        this.box(g, [3, 110, 6], [83, 76, z], '#596460', true)
+        this.box(g, [8, 110, 2], [87, 76, z], '#596460')
+        for (const y of [45, 107]) {
+          this.box(g, [6, 9, 5], [87, y, z < 83 ? 48 : 118], '#596460')
+          this.cylinder(g, 1.6, 1, [88, y, z < 83 ? 43.5 : 122.5], '#aeb5b6', 'z')
+        }
       }
-      for (const z of [49, 117]) for (const y of [45, 107]) this.cylinder(g, 1.5, .3, [88, y, z], '#aeb5b6', 'z')
+      for (const y of [24, 128]) this.box(g, [3, 5, 76], [83, y, 83], '#596460')
+      const body = this.box(g, [6, 100, 70], [87.5, 76, 83], '#303936', true)
+      body.geometry.dispose(); body.geometry = new RoundedBoxGeometry(6, 100, 70, 2, .8)
+      this.box(g, [.2, 98, 68], [90.57, 76, 83], '#202926')
+      const lid = this.box(g, [.8, 98.8, 68.8], [91.05, 76, 83], '#596460', true)
+      lid.geometry.dispose(); lid.geometry = new RoundedBoxGeometry(.8, 98.8, 68.8, 2, .3)
+      this.box(g, [.12, 72, 54], [91.52, 78, 83], '#d9ddce')
+      this.label(g, 'SSD', [91.62, 99, 83], 37, '#202926', 18)
+      this.label(g, '1 TB', [91.62, 77, 83], 37, '#202926', 16)
+      this.label(g, '2.5” SATA', [91.62, 58, 83], 45, '#202926', 10)
+      for (const y of [32, 120]) for (const z of [54, 112]) {
+        this.cylinder(g, 1.25, .3, [91.45, y, z], '#202926')
+        this.box(g, [.1, .35, 1.5], [91.64, y, z], '#aeb5b6')
+        this.box(g, [.1, 1.5, .35], [91.64, y, z], '#aeb5b6')
+      }
+      // One SATA housing, with separate recessed 7- and 15-pin L-keyed bays.
+      this.box(g, [5.5, 1.5, 43], [87.5, 25.4, 85], '#202926')
       for (const [z, width, pins] of [[70, 11, 7], [92, 23, 15]]) {
-        this.box(g, [5, 5, width], [88, 23.5, z], '#202926')
-        this.box(g, [1, 2.6, width - 2], [90, 23.5, z], '#344d43')
-        for (let i = 0; i < pins; i++) this.box(g, [.2, 2, .65], [90.6, 23.5, z - (pins - 1) * .65 + i * 1.3], '#bda16b')
-        this.box(g, [2, 2.6, 1], [89.5, 23.5, z + width / 2 - .5], '#202926')
+        this.box(g, [1, 5, width], [85.2, 23.5, z], '#202926')
+        this.box(g, [1, 5, width], [90.2, 23.5, z], '#202926')
+        for (const end of [-1, 1]) this.box(g, [5, 5, 1], [87.7, 23.5, z + end * width / 2], '#202926')
+        this.box(g, [1, 3, width - 2], [88, 23.5, z], '#344d43')
+        for (let i = 0; i < pins; i++) this.box(g, [.18, 2.6, .55], [88.6, 23.5, z - (pins - 1) * .65 + i * 1.3], '#bda16b')
+        this.box(g, [2, 3, 1.2], [88.8, 23.5, z + width / 2 - 1.2], '#202926')
       }
     })
     this.rig('gpu', g => {
@@ -277,7 +385,18 @@ export class AtxScene {
       }
     })
     this.rig('manage', g => {
-      for (const y of [180, 285, 385]) this.box(g, [2, 7, 25], [-103, y, 133], '#bda16b')
+      for (const z of [112, 154]) this.box(g, [3, 310, 3], [-106.5, 282, z], '#596460')
+      for (const y of [180, 285, 385]) {
+        for (const z of [116, 150]) {
+          this.box(g, [5, 13, 7], [-105.5, y, z], '#596460')
+          this.cylinder(g, 1.6, 1.2, [-102.5, y, z], '#aeb5b6')
+          this.box(g, [.2, .6, 2.4], [-101.8, y, z], '#202926')
+        }
+        this.box(g, [2, 9, 30], [-102.5, y, 133], '#202926')
+        this.box(g, [3, 12, 9], [-100, y, 140], '#596460')
+        this.box(g, [.3, 6, 5], [-98.3, y, 140], '#202926')
+      }
+      this.label(g, 'CABLE ROUTE', [-104.8, 417, 133], 40)
     })
     this.rig('panel', g => {
       const glass = new T.MeshPhysicalMaterial({ color: '#c7d6ce', transparent: true, opacity: .17, roughness: .15, depthWrite: false })
@@ -320,7 +439,23 @@ export class AtxScene {
     const { width, height } = this.host.getBoundingClientRect()
     this.renderer.setSize(width, height); this.camera.aspect = width / Math.max(1, height); this.camera.updateProjectionMatrix()
   }
+  inspect(id: 'board' | 'sata') {
+    if (!this.state || this.state.phase !== 'intro') return
+    this.sync(this.state, false)
+    this.inspection = id
+    for (const child of this.scene.children) if (child instanceof T.Group) child.visible = child === this.groups.get(id)
+    const group = this.groups.get(id)!
+    group.position.set(0, 0, 0)
+    const center = new T.Box3().setFromObject(group).getCenter(new T.Vector3())
+    this.controls.target.copy(center)
+    this.controls.minDistance = id === 'board' ? 220 : 100
+    const distance = id === 'board' ? 580 : 215
+    this.camera.position.copy(center).add(new T.Vector3(distance, distance * .22, distance * .42))
+    this.controls.update()
+  }
   view(close = this.close) {
+    if (this.inspection && this.state) this.sync(this.state, false)
+    this.controls.minDistance = 350
     this.close = close
     const mobile = this.host.clientWidth < 600
     const workspace = this.exploded || this.state?.phase === 'build' || this.state?.phase === 'strip'
@@ -334,6 +469,10 @@ export class AtxScene {
   }
   setExploded(exploded: boolean) { this.exploded = exploded; if (this.state) this.sync(this.state, false); this.view(false) }
   sync(state: AtxState, animate = true) {
+    if (this.inspection) {
+      this.inspection = null
+      for (const child of this.scene.children) if (child instanceof T.Group) child.visible = true
+    }
     const phaseChanged = this.state?.phase !== state.phase
     if (phaseChanged || this.drag?.held) this.drag?.abort()
     this.cancelMove?.(); this.state = state

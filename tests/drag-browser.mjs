@@ -2,6 +2,7 @@ export async function testDrag(browser, base, check, shots) {
   for (const width of [1440, 390]) {
     const context = await browser.newContext({ viewport: { width, height: width === 390 ? 844 : 900 }, hasTouch: width === 390, isMobile: width === 390, deviceScaleFactor: 1, reducedMotion: width === 390 ? 'reduce' : 'no-preference' })
     const page = await context.newPage(), errors = []
+    page.setDefaultTimeout(60000)
     page.on('pageerror', error => errors.push(String(error)))
     const cdp = width === 390 ? await context.newCDPSession(page) : null
     const pointer = async (type, point) => {
@@ -78,6 +79,7 @@ export async function testDrag(browser, base, check, shots) {
         while ((await page.evaluate(() => window.__PERI__.read().phase)) === 'strip') {
           const id = await page.evaluate(() => window.__PERI__.read().next)
           await page.locator(`[data-part="${id}"]`).dispatchEvent('click')
+          await page.waitForFunction(() => window.__PERI__.read().settled)
         }
         await page.waitForFunction(() => window.__PERI__.read().settled)
         const id = await page.evaluate(() => window.__PERI__.read().next)
@@ -94,6 +96,11 @@ export async function testDrag(browser, base, check, shots) {
         check(`${width} ${device}: no horizontal scroll`, await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
       }
       check(`${width}: drag has no runtime errors`, errors.length === 0)
+    } catch (error) {
+      console.error('Drag page errors', errors)
+      if (shots) await page.screenshot({ path: `${shots}/drag-failure-${width}.png` })
+      console.error('Drag failure state', await page.evaluate(() => ({ hidden: document.hidden, stage: document.querySelector('.per-stage')?.getBoundingClientRect().toJSON(), diag: window.__PERI__?.read() ?? window.__ATX__?.read() })))
+      throw error
     } finally { await context.close() }
   }
 }

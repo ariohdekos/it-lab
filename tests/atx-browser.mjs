@@ -12,6 +12,22 @@ export async function testAtx(browser, base, check, shots) {
       const { drawCalls, triangles, collisions } = await read()
       console.log('ATX intro diagnostics', { drawCalls, triangles, collisions })
       check(`ATX ${width}: assembled housings do not intersect`, (await read()).collisions.length === 0)
+      for (const [name, file] of [['Материнська плата', 'motherboard'], ['SSD 2.5″', 'ssd']]) {
+        await page.getByRole('button', { name, exact: true }).click()
+        check(`ATX ${width}: ${file} closeup opens`, await page.getByRole('button', { name, exact: true }).getAttribute('aria-pressed') === 'true')
+        check(`ATX ${width}: ${file} caption stays outside 3D and wraps`, await page.evaluate(() => {
+          const canvas = document.querySelector('.atx-canvas').getBoundingClientRect()
+          const caption = document.querySelector('.atx-caption')
+          const rect = caption.getBoundingClientRect()
+          return rect.top >= canvas.bottom - 1 && caption.scrollWidth <= caption.clientWidth + 1 && rect.width > 0 && [...caption.children].every(el => el.scrollWidth <= el.clientWidth + 1)
+        }))
+        if (shots) {
+          await page.locator('.atx-visual').scrollIntoViewIfNeeded()
+          await page.screenshot({ path: `${shots}/atx-${file}-screen-${width}.png` })
+          await page.locator('.atx-visual').screenshot({ path: `${shots}/atx-${file}-close-${width}.png` })
+        }
+      }
+      await page.getByRole('button', { name: 'Скинути вид', exact: true }).click()
       if (shots) {
         await page.screenshot({ path: `${shots}/atx-intro-${width}.png` })
         await page.locator('.atx-hero').screenshot({ path: `${shots}/atx-typography-${width}.png` })

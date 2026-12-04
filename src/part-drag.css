@@ -5,8 +5,6 @@
 .part-drag-tools button:focus-visible { outline: 3px solid #b76036; outline-offset: 2px; }
 @media (max-width: 760px) {
   .part-drag-tools { bottom: 10px; right: 10px; width: calc(100% - 20px); padding: 6px; }
-  .atx-active .atx-visual { height: 440px; }
-  .atx-active .atx-caption { display: none; }
   .per > .part-drag-tools { top: 38svh; bottom: auto; }
   .per.started:has(> .part-drag-tools:not([hidden])) .per-rail { max-height: 43svh; }
 }

@@ -13,6 +13,7 @@ export function AtxLab() {
   const [fallback, setFallback] = useState(false)
   const [busy, setBusy] = useState(false)
   const [exploded, setExploded] = useState(false)
+  const [inspection, setInspection] = useState<'board' | 'sata' | null>(null)
   const [brief, setBrief] = useState(false)
   const [kit, setKit] = useState(false)
   const [now, setNow] = useState(Date.now())
@@ -46,9 +47,9 @@ export function AtxLab() {
     return () => { Reflect.deleteProperty(window, '__ATX__') }
   }, [fallback])
   useEffect(() => { if (state.mode !== 'control' || !state.startedAt || state.finishedAt) return; const id = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(id) }, [state.mode, state.startedAt, state.finishedAt])
-  const overview = () => { setExploded(false); scene.current?.setExploded(false) }
+  const overview = () => { setInspection(null); setExploded(false); scene.current?.setExploded(false) }
   const start = () => { overview(); setState(s => atxStart(s, Date.now())) }
-  const toggleExploded = () => { setExploded(!exploded); scene.current?.setExploded(!exploded) }
+  const toggleExploded = () => { setInspection(null); setExploded(!exploded); scene.current?.setExploded(!exploded) }
   const steps = state.mode === 'learn' ? ATX_STEPS : [...ATX_STEPS].sort((a, b) => a.title.localeCompare(b.title, 'uk'))
   return <div className={`atx-lab ${intro ? 'atx-intro' : 'atx-active'}`}>
     <header className="atx-header">
@@ -88,8 +89,8 @@ export function AtxLab() {
       <section className="atx-visual" aria-label="Модель ATX">
         <div className="atx-canvas" ref={host}/>
         {fallback && <div className="atx-fallback"><h2>ATX · 2D-режим</h2><svg viewBox="0 0 260 390" role="img" aria-label="Схема ATX: плата, CPU, RAM, GPU і блок живлення"><rect x="10" y="10" width="240" height="370" rx="8" fill="#303936"/><rect x="28" y="28" width="176" height="250" fill="#476052"/><rect x="68" y="80" width="75" height="80" fill="#adb6af"/><text x="84" y="127">CPU</text><rect x="162" y="70" width="26" height="116" fill="#bda16b"/><rect x="34" y="215" width="182" height="40" fill="#aeb5b6"/><text x="102" y="241">GPU</text><rect x="28" y="300" width="128" height="60" fill="#aeb5b6"/><text x="64" y="336">650 W</text></svg><p>3D недоступне. Усі 20 операцій і перевірка порядку працюють.</p></div>}
-        <div className="atx-view-tools"><button disabled={!ready || busy || fallback} onClick={toggleExploded}>{exploded ? 'Показати збірку' : 'Деталі на столі'}</button><button disabled={!ready || busy || fallback} onClick={() => { overview(); scene.current?.view(true) }}><ZoomIn size={15}/>Крупний план</button><button disabled={!ready || fallback} onClick={() => scene.current?.view(false)}>Скинути вид</button></div>
-        <div className="atx-caption"><b>Класична вежа</b><span>220 × 450 × 430 мм · ATX / DDR5</span><small>Обертай мишею або пальцем · масштабуй колесом чи жестом</small></div>
+        <div className="atx-view-tools"><button disabled={!ready || busy || fallback} onClick={toggleExploded}>{exploded ? 'Показати збірку' : 'Деталі на столі'}</button><button disabled={!ready || busy || fallback} onClick={() => { overview(); scene.current?.view(true) }}><ZoomIn size={15}/>Крупний план</button><button disabled={!ready || fallback} onClick={() => { setInspection(null); scene.current?.view(false) }}>Скинути вид</button>{intro && <>{(['board', 'sata'] as const).map(id => <button key={id} disabled={!ready || fallback} aria-pressed={inspection === id} onClick={() => { overview(); setInspection(id); scene.current?.inspect(id) }}>{id === 'board' ? 'Материнська плата' : 'SSD 2.5″'}</button>)}</>}</div>
+        <div className="atx-caption"><b>{inspection === 'board' ? 'Материнська плата' : inspection === 'sata' ? 'SSD 2.5″ · 1 ТБ' : 'Класична вежа'}</b><span>{inspection === 'board' ? 'LGA · DDR5 · M.2 · PCIe · ATX 305 × 244 мм' : inspection === 'sata' ? 'SATA data + power · салазки та бічні гвинти' : '220 × 450 × 430 мм · ATX / DDR5'}</span><small>Обертай мишею або пальцем · масштабуй колесом чи жестом</small></div>
       </section>
     </main>
     <footer className="atx-footer">Навчальна симуляція · справжній ПК збирай лише з дорослим фахівцем</footer>
