@@ -54,9 +54,14 @@ export async function testDrag(browser, base, check, shots) {
         await page.waitForFunction(id => window.__ATX__.read().state.completed.includes(id), id)
         check(`${width} ATX: ${id} drag snaps without replaying button animation`, await page.evaluate(() => !window.__ATX__.read().busy))
       }
-      for (const id of ['paste','cooler','fan','sata']) {
+      for (const id of ['paste','cooler','fan']) {
         await page.locator(`[data-atx-step="${id}"]`).dispatchEvent('click')
         await page.waitForFunction(id => window.__ATX__.read().state.completed.includes(id) && !window.__ATX__.read().busy, id)
+      }
+      for (const id of ['hdd', 'sata']) {
+        await drag('__ATX__', id, { image: `drag-atx-${id}` })
+        await page.waitForFunction(id => window.__ATX__.read().state.completed.includes(id), id)
+        check(`${width} ATX: ${id} snaps to its dedicated mount`, await page.evaluate(() => !window.__ATX__.read().busy && !window.__ATX__.read().collisions.length))
       }
       await drag('__ATX__', 'gpu', { image: 'drag-atx-gpu' })
       await page.waitForFunction(() => window.__ATX__.read().state.completed.includes('gpu'))

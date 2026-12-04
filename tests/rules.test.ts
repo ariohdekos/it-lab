@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
-import { ATX_STEPS, atxInitial, atxStart, atxAct, atxNext, atxStrip } from '../src/atx.ts'
+import { ATX_BUNDLES, ATX_STEPS, atxInitial, atxStart, atxAct, atxNext, atxSecure, atxStrip } from '../src/atx.ts'
 
 for (const mode of ['learn', 'train', 'control'] as const) {
   let atx = atxStart(atxInitial(mode), 1000)
-  assert.equal(ATX_STEPS.length, 20)
+  assert.equal(ATX_STEPS.length, 21)
+  assert.equal(atxSecure(atx, 'atx24', 1001), atx)
   for (const operation of ATX_STEPS) {
     assert.equal(atxNext(atx), operation.id)
     const wrong = ATX_STEPS.find(item => item.id !== operation.id)!
@@ -11,7 +12,17 @@ for (const mode of ['learn', 'train', 'control'] as const) {
     assert.deepEqual(rejected.completed, atx.completed)
     assert.equal(rejected.errors, atx.errors + 1)
     if (mode === 'control') assert.equal(rejected.message, 'Неправильний порядок операцій.')
-    atx = atxAct(atx, operation.id, 3000)
+    if (operation.id === 'manage') {
+      assert.deepEqual(atxAct(atx, 'manage', 3000).completed, atx.completed)
+      for (const [i, bundle] of ATX_BUNDLES.entries()) {
+        assert.equal(atxNext(atx), 'manage')
+        assert.deepEqual(atxAct(atx, 'panel', 3000).completed, atx.completed)
+        atx = atxSecure(atx, bundle.id, 3000)
+        assert.equal(atx.secured.length, i + 1)
+        assert.equal(atxSecure(atx, bundle.id, 3000), atx)
+      }
+      assert.equal(atxNext(atx), 'panel')
+    } else atx = atxAct(atx, operation.id, 3000)
   }
   assert.equal(atx.phase, 'done')
   assert.equal(atx.errors, 0)
@@ -19,12 +30,16 @@ for (const mode of ['learn', 'train', 'control'] as const) {
   assert.equal(atxAct(atx, 'boot', 4000), atx)
   atx = atxStrip(atx, 5000)
   assert.equal(atxNext(atx), 'boot')
-  for (const operation of [...ATX_STEPS].reverse()) atx = atxAct(atx, operation.id, 6000)
+  for (const operation of [...ATX_STEPS].reverse()) {
+    atx = atxAct(atx, operation.id, 6000)
+    if (operation.id === 'manage') assert.deepEqual(atx.secured, [])
+  }
   assert.equal(atx.phase, 'done')
   assert.deepEqual(atx.completed, [])
+  assert.deepEqual(atxStart(atx, 7000).secured, [])
   assert.equal(atxStart(atx, 7000).errors, 0)
 }
-console.log('ATX passed: 20 ordered operations, invalid actions, POST interlock, reverse power-first flow, modes and restart.')
+console.log('ATX passed: 21 ordered operations, seven individual cable restraints, panel interlock, POST, teardown, modes and restart.')
 import { lab, initialState, kitLocked, missionCount, placementProblem, connectionProblem, installationProblem, missingPower, progress, stars, step, workplaceProblem } from '../src/state.ts'
 import { KITS, PARTS, WIRE_IDS, WORK, WORK_IDS, kitIssue, partSize, partSlot } from '../src/config.ts'
 import { BRIEFS, briefById, briefKit, budgetOf, build, evaluate, totalPrice } from '../src/brief.ts'

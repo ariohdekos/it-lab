@@ -2,8 +2,10 @@ import * as T from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
-import type { AtxId, AtxState } from './atx'
+import { atxNext } from './atx'
+import type { AtxBundle, AtxId, AtxState } from './atx'
 import { PartDrag } from './part-drag'
+import { AtxCables, CABLE_TIES } from './atx-cables'
 
 type V = [number, number, number]
 type Solid = { id: string; box: T.Box3 }
@@ -28,14 +30,16 @@ export class AtxScene {
   private state: AtxState | null = null
   private exploded = false
   private close = false
-  private inspection: 'board' | 'sata' | null = null
+  private inspection: 'board' | 'sata' | 'm2' | 'hdd' | null = null
   private busy = false
   private cancelMove: (() => void) | null = null
   private targets = new Map<AtxId, T.Vector3>()
   private onBusy: (busy: boolean) => void
   private led: T.MeshStandardMaterial
   private drag: PartDrag
-  constructor(private host: HTMLElement, onBusy: (busy: boolean) => void, onDrop: (id: AtxId) => boolean, onReject: (text: string) => void) {
+  private harness: AtxCables
+  private channelCover = new T.Group()
+  constructor(private host: HTMLElement, onBusy: (busy: boolean) => void, onDrop: (id: AtxId) => boolean, onReject: (text: string) => void, onSecure: (id: AtxBundle) => void) {
     this.onBusy = onBusy
     this.renderer = new T.WebGLRenderer({ antialias: true, alpha: false })
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5))
@@ -52,19 +56,27 @@ export class AtxScene {
     this.box(desk, [2200, 12, 1400], [-300, -9, 0], '#cbc4b4')
     const grid = new T.GridHelper(1400, 28, '#bcb5a4', '#c3bcac'); grid.position.y = -2; this.scene.add(grid)
     this.build()
+    this.harness = new AtxCables(this.renderer.domElement, this.camera, this.groups, onSecure)
+    this.groups.get('manage')!.add(this.channelCover)
+    this.box(this.channelCover, [1, 300, 2], [-88, 270, 109], '#596460')
+    for (const y of [123, 417]) this.box(this.channelCover, [1, 4, 68], [-88, y, 143], '#596460')
+    const cover = new T.Mesh(new T.BoxGeometry(.5, 290, 64), new T.MeshPhysicalMaterial({ color: '#aeb5b6', transparent: true, opacity: .12, depthWrite: false }))
+    cover.position.set(-88, 270, 143); this.channelCover.add(cover)
     this.led = this.mat('#799b55')
     this.observer = new ResizeObserver(() => { this.resize() }); this.observer.observe(host)
     this.visibility = new IntersectionObserver(entries => { this.visible = entries[0].isIntersecting }); this.visibility.observe(host)
     this.resize(); this.view()
     this.drag = new PartDrag(host, this.renderer.domElement, this.scene, this.camera, this.controls, () => {
       const state = this.state
-      if (!state || this.busy || !['build', 'strip'].includes(state.phase)) return []
+      if (!state || this.busy || atxNext(state) === 'manage' || !['build', 'strip'].includes(state.phase)) return []
       return [...this.homes].filter(([id]) => state.phase === 'strip' ? state.completed.includes(id) : !state.completed.includes(id)).map(([id, home]) => ({ id, object: this.groups.get(id)!, destination: state.phase === 'strip' ? home.clone() : new T.Vector3(), axis: new T.Vector3(1, 0, 0) }))
     }, id => onDrop(id as AtxId), onReject)
     const render = () => {
       this.frame = requestAnimationFrame(render)
       if (!this.visible || document.hidden) return
       this.drag.update()
+      this.harness.update()
+      this.channelCover.visible = !!this.state?.completed.includes('manage') && !this.harness.moving
       this.controls.update()
       this.renderer.render(this.scene, this.camera)
     }
@@ -110,6 +122,7 @@ export class AtxScene {
     }
     const mesh = new T.Mesh(geometry, sheet.material)
     mesh.rotation.y = Math.PI / 2; mesh.position.set(...p); g.add(mesh)
+    return mesh
   }
   private fan(g: T.Group, p: V, radius: number, axis: 'x' | 'z') {
     const f = new T.Group(); f.position.set(...p); if (axis === 'z') f.rotation.y = -Math.PI / 2; g.add(f)
@@ -140,7 +153,12 @@ export class AtxScene {
     const shell = new T.Group(); shell.name = 'case'; this.scene.add(shell)
     this.box(shell, [220, 4, 430], [0, 4, 0], '#596460', true)
     for (const x of [-65, 55]) this.box(shell, [12, 14, 128], [x, 13, -127], '#303936', true)
-    for (const y of [35, 115]) this.box(shell, [3, 8, 84], [83, y, 165], '#596460', true)
+    for (const x of [-55, 55]) {
+      this.box(shell, [4, 60, 151], [x, 49, 125], '#596460', true)
+      this.box(shell, [12, 3, 151], [x < 0 ? -49 : 49, 33, 125], '#aeb5b6')
+    }
+    for (const z of [58, 190]) this.box(shell, [106, 5, 8], [0, 23, z], '#596460')
+    this.box(shell, [4, 210, 8], [83, 280, 174], '#596460', true)
     this.box(shell, [220, 4, 430], [0, 450, 0], '#596460', true)
     this.box(shell, [4, 442, 430], [-110, 227, 0], '#303936', true)
     // Open rail chassis: cut-outs remain real voids for rear I/O, GPU and cables.
@@ -162,6 +180,8 @@ export class AtxScene {
       this.box(g, [33, 25, 3], [-25, 68, -198], '#202926')
       this.connector(g, [24, 85, -51], 2, 6)
       this.connector(g, [-28, 85, -51], 2, 4)
+      this.connector(g, [45, 85, -51], 2, 4)
+      this.connector(g, [0, 85, -51], 2, 4)
     })
     this.rig('board', g => {
       this.box(g, [1.6, 305, 244], [-63.7, 267.5, -55], '#344d43', true)
@@ -205,7 +225,8 @@ export class AtxScene {
           this.box(g, [2, 5, 6], [-52.5, y + 4, z + length / 2 + 5], '#202926')
         }
       }
-      this.label(g, 'PCIe x16', [-62.7, 203, -120], 31)
+      this.box(g, [.6, 7, 36], [-62.4, 176, -78], '#202926')
+      this.label(g, 'PCIe x16', [-62, 176, -78], 31, '#e4e7db', 5)
       this.label(g, 'PCIe x1', [-62.7, 153, -120], 24)
       // M-key socket: floor, roof and end walls, rather than a solid plug.
       this.box(g, [1.5, 25, 8], [-62.1, 220, -12], '#202926')
@@ -217,7 +238,9 @@ export class AtxScene {
         this.box(g, [.35, .65, 5], [-60.8, y, -13], '#bda16b')
       }
       this.cylinder(g, 2.8, 2, [-61.7, 220, -93], '#bda16b', 'x', 6)
-      this.label(g, 'M.2 / 2280', [-62.7, 239, -71], 30)
+      this.box(g, [.6, 7, 43], [-62.4, 240, -59], '#202926')
+      this.label(g, 'M.2 / 2280', [-62, 240, -59], 38, '#e4e7db', 5)
+      this.label(g, 'M KEY', [-55.8, 237, -11], 15, '#e4e7db', 3)
       this.box(g, [13, 70, 30], [-56, 320, -135], '#596460', true)
       for (let y = 289; y < 351; y += 5) this.box(g, [5, 1.5, 30], [-47, y, -135], '#aeb5b6')
       this.box(g, [10, 20, 75], [-57.5, 390, -70], '#596460')
@@ -245,11 +268,11 @@ export class AtxScene {
       this.label(g, 'EPS 8P', [-62.7, 418, -128], 22)
       this.label(g, 'CPU FAN', [-62.7, 408, -17], 22)
       this.label(g, 'F_PANEL', [-62.7, 119, 49], 24)
-      for (const y of [148, 164]) {
-        this.box(g, [9, 12, 17], [-58, y, 54], '#202926')
-        this.box(g, [.4, 7, 12], [-53.3, y, 54], '#303936')
-        this.box(g, [.5, 4, 9], [-53, y - 1, 54], '#bda16b')
-        this.box(g, [.6, 3, 3], [-52.9, y + 2, 59], '#202926')
+      for (const [y, z] of [[148, 54], [132, 30]]) {
+        this.box(g, [9, 12, 17], [-58, y, z], '#202926')
+        this.box(g, [.4, 7, 12], [-53.3, y, z], '#303936')
+        this.box(g, [.5, 4, 9], [-53, y - 1, z], '#bda16b')
+        this.box(g, [.6, 3, 3], [-52.9, y + 2, z + 5], '#202926')
       }
       this.label(g, 'SATA', [-62.7, 177, 54], 19)
       this.cylinder(g, 12, 3, [-61.3, 252, -125], '#202926')
@@ -285,21 +308,27 @@ export class AtxScene {
       }
     })
     this.rig('m2', g => {
-      this.box(g, [1.2, 22, 76], [-59.8, 220, -58], '#344d43', true)
+      this.box(g, [1.6, 22, 76], [-59.8, 220, -58], '#244d69', true)
+      for (const y of [209.2, 230.8]) this.box(g, [.3, .4, 72], [-58.9, y, -57], '#bda16b')
       // Separate edge segments leave a physical M-key notch at the socket end.
       for (const [y, height] of [[215.5, 13], [227.5, 7]]) {
-        this.box(g, [1.2, height, 4], [-59.8, y, -18], '#344d43')
+        this.box(g, [1.2, height, 4], [-59.8, y, -18], '#244d69')
         for (let dy = -height / 2 + .65; dy < height / 2; dy += 1.1) this.box(g, [.15, .65, 3.6], [-59.12, y + dy, -18], '#bda16b')
       }
-      for (const z of [-75, -52]) this.box(g, [2, 17, 18], [-58.2, 220, z], '#202926')
-      this.box(g, [1.8, 12, 12], [-58.3, 220, -31], '#202926')
-      this.label(g, 'NAND', [-57.15, 220, -75], 17)
-      this.label(g, 'CTRL', [-57.35, 220, -31], 11)
-      this.box(g, [.15, 15, 20], [-57.12, 220, -52], '#d9ddce')
-      this.label(g, 'NVMe 1 TB', [-57, 220, -52], 19, '#202926')
-      for (const y of [211, 229]) for (const z of [-66, -40]) this.box(g, [.9, 1.2, 2], [-58.75, y, z], '#bda16b')
+      for (const z of [-79, -53]) this.box(g, [2.4, 16, 16], [-57.8, 220, z], '#202926')
+      this.box(g, [2.4, 12, 12], [-57.8, 220, -31], '#202926')
+      this.label(g, 'NAND', [-56.5, 220, -79], 13, '#e4e7db', 3)
+      this.label(g, 'CTRL', [-56.5, 220, -31], 10, '#e4e7db', 2.8)
+      this.box(g, [3.4, 18, 28], [-54.8, 220, -55], '#596460')
+      for (const y of [212, 228]) this.box(g, [1.5, 1, 28], [-52.4, y, -55], '#aeb5b6')
+      this.box(g, [.2, 13.5, 26], [-53, 220, -55], '#d9ddce')
+      this.label(g, 'LAB NVMe', [-52.8, 223, -55], 24, '#202926', 3.8)
+      this.label(g, '1 TB', [-52.8, 217, -55], 21, '#202926', 5)
+      for (const y of [211, 229]) for (const z of [-66, -40]) this.box(g, [.9, 1.2, 2], [-58.5, y, z], '#bda16b')
       const eye = new T.Mesh(new T.TorusGeometry(2, .65, 6, 16), this.mat('#bda16b')); eye.rotation.y = Math.PI / 2; eye.position.set(-59, 220, -93); g.add(eye)
-      this.cylinder(g, 2, 1.4, [-58.5, 220, -93], '#aeb5b6')
+      this.cylinder(g, 2.3, 1.4, [-58.3, 220, -93], '#aeb5b6')
+      this.box(g, [.2, .65, 3.2], [-57.5, 220, -93], '#202926')
+      this.box(g, [.2, 3.2, .65], [-57.5, 220, -93], '#202926')
     })
     this.rig('paste', g => this.cylinder(g, 8, .3, [-54.8, 315, -68], '#8e9592'))
     this.rig('cooler', g => {
@@ -313,6 +342,34 @@ export class AtxScene {
     this.rig('fan', g => {
       this.line(g, [[65, 373, -12], [65, 392, -12], [-42, 392, -12], [-42, 396, -20]], 1.4)
       this.connector(g, [-46, 396, -20], 1, 4)
+    })
+    this.rig('hdd', g => {
+      this.box(g, [101.6, 25, 147], [0, 51, 125], '#303936', true)
+      const lid = this.box(g, [100, 1.6, 145], [0, 64.3, 125], '#aeb5b6')
+      lid.geometry.dispose(); lid.geometry = new RoundedBoxGeometry(100, 1.6, 145, 2, 1)
+      this.cylinder(g, 38, .5, [0, 65.4, 141], '#596460', 'y', 48)
+      this.cylinder(g, 35, .5, [0, 65.7, 141], '#aeb5b6', 'y', 48)
+      this.box(g, [77, .3, 53], [0, 66, 121], '#d9ddce')
+      this.label(g, 'HDD  2 TB', [0, 66.3, 132], 66, '#202926', 13).rotation.set(-Math.PI / 2, 0, Math.PI)
+      this.label(g, '3.5” SATA · 7200 RPM', [0, 66.3, 114], 68, '#202926', 6).rotation.set(-Math.PI / 2, 0, Math.PI)
+      this.box(g, [83, 1.6, 67], [0, 37.5, 89], '#344d43')
+      for (const x of [-23, 9, 29]) this.box(g, [13, 2, 15], [x, 35.8, 88], '#202926')
+      for (const x of [-43, 43]) for (const z of [62, 125, 187]) {
+        this.cylinder(g, 2.2, .8, [x, 65.4, z], '#202926', 'y')
+        this.box(g, [2.5, .2, .6], [x, 65.9, z], '#aeb5b6')
+      }
+      for (const x of [-52, 52]) for (const z of [68, 120, 181]) {
+        this.cylinder(g, 1.3, 10, [x, 49, z], '#aeb5b6')
+        this.cylinder(g, 2.5, 1.4, [Math.sign(x) * 57.8, 49, z], '#aeb5b6')
+        this.box(g, [.3, .6, 3], [Math.sign(x) * 58.6, 49, z], '#202926')
+      }
+      for (const [x, width, pins] of [[-12, 23, 15], [12, 11, 7]]) {
+        this.box(g, [width, 6, 4], [x, 47, 51], '#202926')
+        this.box(g, [width - 2, 2, .5], [x, 47, 48.7], '#344d43')
+        for (let n = 0; n < pins; n++) this.box(g, [.65, 1.2, .2], [x + (n - (pins - 1) / 2) * 1.3, 47, 48.3], '#bda16b')
+        this.box(g, [1.2, 3, 1], [x + width / 2 - 1, 48, 48.4], '#202926')
+      }
+      this.label(g, 'HDD · 3.5”', [51, 51, 124], 72, '#e4e7db', 11)
     })
     this.rig('sata', g => {
       for (const z of [44, 120]) {
@@ -348,6 +405,9 @@ export class AtxScene {
         for (let i = 0; i < pins; i++) this.box(g, [.18, 2.6, .55], [88.6, 23.5, z - (pins - 1) * .65 + i * 1.3], '#bda16b')
         this.box(g, [2, 3, 1.2], [88.8, 23.5, z + width / 2 - 1.2], '#202926')
       }
+      const mount = new T.Vector3(0, 204, 47)
+      for (const child of g.children) child.position.add(mount)
+      for (const solid of this.solids.filter(s => s.id === 'sata')) solid.box.translate(mount)
     })
     this.rig('gpu', g => {
       this.box(g, [116, 2, 260], [2, 189, -60], '#344d43', true)
@@ -360,23 +420,15 @@ export class AtxScene {
       this.label(g, 'GPU · PCIe ×16', [65, 169, -60], 145)
       this.connector(g, [62, 182, 43], 2, 4, 'PCIe')
     })
-    this.rig('atx24', g => {
-      this.line(g, [[24, 85, -45], [24, 111, -45], [-94, 111, -45], [-94, 312, 104], [-36, 312, 104], [-36, 312, 69]], 4)
-      this.connector(g, [-45, 312, 69], 12, 2)
-    })
-    this.rig('eps', g => {
-      this.line(g, [[-28, 85, -45], [-28, 110, -45], [-98, 110, -45], [-98, 444, -128], [-42, 444, -128], [-42, 407, -128]], 3)
-      this.connector(g, [-45, 407, -128], 2, 4)
-    })
-    this.rig('pcie', g => {
-      this.line(g, [[45, 85, -53], [45, 120, -53], [82, 120, -53], [82, 182, 43], [73, 182, 43]], 3)
-      this.connector(g, [73, 182, 43], 2, 4)
-    })
+    this.rig('atx24', g => this.connector(g, [-45, 312, 69], 12, 2))
+    this.rig('eps', g => this.connector(g, [-45, 407, -128], 2, 4))
+    this.rig('pcie', g => this.connector(g, [73, 182, 43], 2, 4))
     this.rig('sataCable', g => {
-      this.line(g, [[0, 85, -52], [0, 16, -52], [91, 16, -52], [91, 16, 90], [91, 22, 90]], 2.4)
-      this.line(g, [[-54, 147, 58], [-38, 147, 93], [70, 137, 133], [96, 18, 133], [96, 18, 70], [91, 22, 70]], 1.8, '#b96c48')
-      this.box(g, [9, 6, 23], [91, 20, 92], '#202926')
-      this.box(g, [9, 6, 11], [91, 20, 70], '#202926')
+      this.box(g, [9, 6, 23], [91, 224, 139], '#202926')
+      this.box(g, [9, 6, 11], [91, 224, 117], '#202926')
+      this.box(g, [23, 5, 7], [-12, 47, 48], '#202926')
+      this.box(g, [11, 5, 7], [12, 47, 48], '#202926')
+      for (const [y, z] of [[148, 54], [132, 30]]) this.box(g, [9, 7, 12], [-49, y, z], '#202926')
     })
     this.rig('front', g => {
       for (const [y, z] of [[132, 54], [141, -112], [135, 15]]) {
@@ -385,18 +437,15 @@ export class AtxScene {
       }
     })
     this.rig('manage', g => {
-      for (const z of [112, 154]) this.box(g, [3, 310, 3], [-106.5, 282, z], '#596460')
-      for (const y of [180, 285, 385]) {
-        for (const z of [116, 150]) {
-          this.box(g, [5, 13, 7], [-105.5, y, z], '#596460')
-          this.cylinder(g, 1.6, 1.2, [-102.5, y, z], '#aeb5b6')
-          this.box(g, [.2, .6, 2.4], [-101.8, y, z], '#202926')
-        }
-        this.box(g, [2, 9, 30], [-102.5, y, 133], '#202926')
-        this.box(g, [3, 12, 9], [-100, y, 140], '#596460')
-        this.box(g, [.3, 6, 5], [-98.3, y, 140], '#202926')
-      }
-      this.label(g, 'CABLE ROUTE', [-104.8, 417, 133], 40)
+      for (const z of [109, 177]) this.box(g, [8, 310, 3], [-103, 270, z], '#596460')
+      CABLE_TIES.forEach((y, i) => {
+        const z = 118 + i * 7
+        // Four sides leave a real opening for each threaded strap.
+        for (const dz of [-4.7, 4.7]) this.box(g, [3, 14, 1.4], [-105, y, z + dz], '#aeb5b6')
+        for (const dy of [-6.3, 6.3]) this.box(g, [3, 1.4, 10], [-105, y + dy, z], '#aeb5b6')
+        this.cylinder(g, 1.5, 1, [-103, y + 10, z], '#aeb5b6')
+      })
+      this.label(g, 'CABLE CHANNEL', [-103, 429, 143], 62)
     })
     this.rig('panel', g => {
       const glass = new T.MeshPhysicalMaterial({ color: '#c7d6ce', transparent: true, opacity: .17, roughness: .15, depthWrite: false })
@@ -406,8 +455,8 @@ export class AtxScene {
       for (const y of [18, 436]) for (const z of [-199, 199]) this.cylinder(g, 4, 6, [117, y, z], '#aeb5b6')
     })
     // Loose components occupy separate bays to the left of the side-entry path.
-    const loose: AtxId[] = ['board', 'psu', 'cpu', 'ram', 'm2', 'cooler', 'sata', 'gpu', 'panel']
-    const bays: V[] = [[-360, 0, -300], [-360, 0, 0], [-360, 0, 260], [-550, 0, -300], [-550, 0, 0], [-550, 0, 260], [-750, 0, -300], [-750, 0, 0], [-750, 0, 500]]
+    const loose: AtxId[] = ['board', 'psu', 'cpu', 'ram', 'm2', 'cooler', 'sata', 'gpu', 'panel', 'hdd']
+    const bays: V[] = [[-360, 0, -300], [-360, 0, 0], [-360, 0, 260], [-550, 0, -300], [-550, 0, 0], [-550, 0, 260], [-750, 0, -300], [-750, 0, 0], [-750, 0, 500], [-950, 0, 100]]
     const cradles = new T.Group(); this.scene.add(cradles)
     loose.forEach((id, i) => {
       const g = this.groups.get(id)!; const bounds = new T.Box3().setFromObject(g)
@@ -417,15 +466,27 @@ export class AtxScene {
       const home = new T.Vector3(bays[i][0] - center.x, 5 - bounds.min.y, bays[i][2] - center.z)
       this.homes.set(id, home)
     })
-    // Merge static geometry by material within each independently handled part.
+    // Vertex colours retain individual finishes without one draw call per paint colour.
+    const finishes = new Map<string, T.MeshStandardMaterial>()
     for (const g of [shell, cradles, ...this.groups.values()]) {
       g.updateMatrixWorld(true)
       const buckets = new Map<T.Material, { meshes: T.Mesh[]; geometries: T.BufferGeometry[] }>()
       g.traverse(o => {
         if (!(o instanceof T.Mesh) || Array.isArray(o.material)) return
         if (o.material !== this.labelSheet?.material && (!(o.material instanceof T.MeshStandardMaterial) || o.material.transparent)) return
-        const entry = buckets.get(o.material) ?? { meshes: [], geometries: [] }
-        entry.meshes.push(o); entry.geometries.push(o.geometry.clone().applyMatrix4(o.matrixWorld)); buckets.set(o.material, entry)
+        const geometry = o.geometry.clone().applyMatrix4(o.matrixWorld)
+        let material = o.material
+        if (material instanceof T.MeshStandardMaterial && material !== this.materials.get('#799b55')) {
+          const key = `${material.metalness}/${material.roughness}`
+          if (!finishes.has(key)) finishes.set(key, new T.MeshStandardMaterial({ color: '#ffffff', vertexColors: true, metalness: material.metalness, roughness: material.roughness }))
+          const color = material.color, count = geometry.getAttribute('position').count
+          const colors = new Float32Array(count * 3)
+          for (let i = 0; i < count; i++) colors.set([color.r, color.g, color.b], i * 3)
+          geometry.setAttribute('color', new T.BufferAttribute(colors, 3))
+          material = finishes.get(key)!
+        }
+        const entry = buckets.get(material) ?? { meshes: [], geometries: [] }
+        entry.meshes.push(o); entry.geometries.push(geometry); buckets.set(material, entry)
       })
       for (const [material, { meshes, geometries }] of buckets) {
         const flat = geometries.map(geo => geo.index ? geo.toNonIndexed() : geo)
@@ -439,18 +500,28 @@ export class AtxScene {
     const { width, height } = this.host.getBoundingClientRect()
     this.renderer.setSize(width, height); this.camera.aspect = width / Math.max(1, height); this.camera.updateProjectionMatrix()
   }
-  inspect(id: 'board' | 'sata') {
+  inspect(id: 'board' | 'sata' | 'm2' | 'hdd') {
     if (!this.state || this.state.phase !== 'intro') return
     this.sync(this.state, false)
     this.inspection = id
-    for (const child of this.scene.children) if (child instanceof T.Group) child.visible = child === this.groups.get(id)
+    const storage = id === 'hdd' || id === 'sata'
+    for (const child of this.scene.children) if (child instanceof T.Group) child.visible = storage ? ['case', 'hdd', 'sata', 'sataCable', 'manage', 'psu', 'board'].includes(child.name) : child === this.groups.get(id) || id === 'm2' && child === this.groups.get('board')
     const group = this.groups.get(id)!
     group.position.set(0, 0, 0)
     const center = new T.Box3().setFromObject(group).getCenter(new T.Vector3())
+    if (id === 'm2') center.set(-57, 218, -54)
     this.controls.target.copy(center)
-    this.controls.minDistance = id === 'board' ? 220 : 100
-    const distance = id === 'board' ? 580 : 215
-    this.camera.position.copy(center).add(new T.Vector3(distance, distance * .22, distance * .42))
+    this.controls.minDistance = id === 'board' ? 220 : 75
+    const distance = id === 'board' ? 580 : id === 'm2' ? 170 : id === 'hdd' ? 270 : 225
+    this.camera.position.copy(center).add(id === 'hdd' ? new T.Vector3(distance * .65, distance * .8, -distance * .6) : id === 'm2' ? new T.Vector3(distance, distance * .4, -distance * .5) : new T.Vector3(distance, distance * .3, distance * .35))
+    this.controls.update()
+  }
+  cableView() {
+    this.exploded = false
+    if (this.state) this.sync(this.state, false)
+    this.controls.minDistance = 220
+    this.controls.target.set(-62, 265, 142)
+    this.camera.position.set(468, 290, -58)
     this.controls.update()
   }
   view(close = this.close) {
@@ -476,12 +547,14 @@ export class AtxScene {
     const phaseChanged = this.state?.phase !== state.phase
     if (phaseChanged || this.drag?.held) this.drag?.abort()
     this.cancelMove?.(); this.state = state
+    this.harness.sync(state, animate && !phaseChanged)
     if (phaseChanged) this.view(false)
     const intro = state.phase === 'intro'
     for (const [id, g] of this.groups) {
       const has = intro || state.completed.includes(id)
       const loose = this.homes.get(id)
       g.visible = !!loose || has
+      if (id === 'manage') g.visible = !this.exploded
       if (id === 'paste') g.visible = has && !state.completed.includes('cooler') && !intro
       const away = this.exploded || !has
       this.targets.set(id, away && loose ? loose : new T.Vector3())
@@ -499,14 +572,17 @@ export class AtxScene {
     const [, group] = changed[0]; const start = group.position.clone(); const end = this.targets.get(changed[0][0])!.clone()
     const installing = end.lengthSq() === 0
     const home = installing ? start : end
-    const path = [home, new T.Vector3(home.x, 650, home.z), new T.Vector3(400, 650, 0), new T.Vector3(400, 0, 0), new T.Vector3()]
+    const path = changed[0][0] === 'hdd'
+      ? [home, new T.Vector3(home.x, 650, home.z), new T.Vector3(400, 650, 0), new T.Vector3(400, 100, 0), new T.Vector3(0, 100, 0), new T.Vector3()]
+      : [home, new T.Vector3(home.x, 650, home.z), new T.Vector3(400, 650, 0), new T.Vector3(400, 0, 0), new T.Vector3()]
     if (!installing) path.reverse()
     const began = performance.now(); let raf = 0
     this.busy = true; this.onBusy(true)
     const tick = () => {
       const t = Math.min(1, (performance.now() - began) / 1100)
-      const segment = Math.min(3, Math.floor(t * 4))
-      group.position.lerpVectors(path[segment], path[segment + 1], t * 4 - segment)
+      const segments = path.length - 1
+      const segment = Math.min(segments - 1, Math.floor(t * segments))
+      group.position.lerpVectors(path[segment], path[segment + 1], t * segments - segment)
       if (t < 1) raf = requestAnimationFrame(tick)
       else { this.busy = false; this.onBusy(false); this.cancelMove = null }
     }
@@ -514,6 +590,14 @@ export class AtxScene {
     this.cancelMove = () => { cancelAnimationFrame(raf); this.busy = false; this.cancelMove = null }
   }
   diagnostics() {
+    let inspectionFits = true
+    if (this.inspection) {
+      const bounds = new T.Box3().setFromObject(this.groups.get(this.inspection)!)
+      for (const x of [bounds.min.x, bounds.max.x]) for (const y of [bounds.min.y, bounds.max.y]) for (const z of [bounds.min.z, bounds.max.z]) {
+        const p = new T.Vector3(x, y, z).project(this.camera)
+        if (Math.abs(p.x) > 1 || Math.abs(p.y) > 1 || p.z < -1 || p.z > 1) inspectionFits = false
+      }
+    }
     const boxes = this.solids.filter(s => s.id === 'case' || this.groups.get(s.id as AtxId)?.visible).map(s => ({ id: s.id, box: s.box.clone().translate(this.groups.get(s.id as AtxId)?.position ?? new T.Vector3()) }))
     const collisions: string[] = []
     for (let a = 0; a < boxes.length; a++) for (let b = a + 1; b < boxes.length; b++) {
@@ -521,7 +605,7 @@ export class AtxScene {
       const overlap = boxes[a].box.clone().intersect(boxes[b].box).getSize(new T.Vector3())
       if (Math.min(overlap.x, overlap.y, overlap.z) > .15) collisions.push(`${boxes[a].id}/${boxes[b].id}`)
     }
-    for (const cable of this.cables) {
+    for (const cable of [...this.cables, ...this.harness.paths]) {
       if (!this.groups.get(cable.id as AtxId)?.visible) continue
       for (let i = 1; i < cable.points.length; i++) {
         const a = new T.Vector3(...cable.points[i - 1]), b = new T.Vector3(...cable.points[i])
@@ -532,9 +616,10 @@ export class AtxScene {
         }
       }
     }
-    return { drag: this.drag.diagnostics(), drawCalls: this.renderer.info.render.calls, triangles: this.renderer.info.render.triangles, dpr: this.renderer.getPixelRatio(), busy: this.busy, collisions: [...new Set(collisions)], bounds: boxes.map(b => ({ id: b.id, min: b.box.min.toArray(), max: b.box.max.toArray() })) }
+    return { inspectionFits, drag: this.drag.diagnostics(), cableManagement: this.harness.diagnostics(), channelClosed: this.channelCover.visible, drawCalls: this.renderer.info.render.calls, triangles: this.renderer.info.render.triangles, dpr: this.renderer.getPixelRatio(), busy: this.busy || this.harness.moving, collisions: [...new Set(collisions)], bounds: boxes.map(b => ({ id: b.id, min: b.box.min.toArray(), max: b.box.max.toArray() })) }
   }
   dispose() {
+    this.harness.dispose()
     this.drag.dispose()
     this.cancelMove?.(); cancelAnimationFrame(this.frame); this.observer.disconnect(); this.visibility.disconnect(); this.controls.dispose()
     this.scene.traverse(o => { if (o instanceof T.Mesh || o instanceof T.LineSegments) { o.geometry.dispose(); const mats = Array.isArray(o.material) ? o.material : [o.material]; for (const m of mats) { (m as T.MeshStandardMaterial).map?.dispose(); m.dispose() } } })
