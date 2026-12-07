@@ -156,7 +156,11 @@ export function buildFdm(type: FdmType = 'open'): Machine {
     for (const z of [-1.32, 1.32]) addBox(frame, [2.88, .22, .24], [0, 3.35, z], metal)
     for (const x of [-1.32, 1.32]) addBox(frame, [.24, .22, 2.4], [x, 3.35, 0], metal)
     addBox(frame, [2.5, .018, 2.45], [0, 3.47, 0], glass)
-    addBox(frame, [2.6, 2.65, .065], [0, 1.85, -1.4], dark)
+    // Four solid sections leave a real 0.12-wide feedthrough at (0.72, 3.03).
+    addBox(frame, [2.6, 2.445, .065], [0, 1.7475, -1.4], dark)
+    addBox(frame, [2.6, .085, .065], [0, 3.1325, -1.4], dark)
+    addBox(frame, [1.96, .12, .065], [-.32, 3.03, -1.4], dark)
+    addBox(frame, [.52, .12, .065], [1.04, 3.03, -1.4], dark)
     for (const x of [-1.43, 1.43]) {
       addBox(frame, [.024, 2.48, 2.6], [x, 1.86, 0], glass)
       addBox(frame, [.04, .24, 2.6], [x, .62, 0], metal)
@@ -177,7 +181,10 @@ export function buildFdm(type: FdmType = 'open'): Machine {
       rod(bridge, [-1.19, y, z], [1.19, y, z], .009, rubber)
       for (const x of [-1.19, 1.19]) rod(bridge, [x, y - .025, z], [x, y + .025, z], .045, steel)
     }
-    rod(frame, [.6, 3.03, -1.45], [.6, 3.03, -1.34], .045, rubber)
+    for (const z of [-1.445, -1.355]) {
+      const grommet = new THREE.Mesh(new THREE.TorusGeometry(.046, .014, 8, 24), rubber)
+      grommet.position.set(.72, 3.03, z); frame.add(grommet)
+    }
     for (const y of [2.74, 2.8]) {
       for (const x of [-1.19, 1.19]) rod(frame, [x, y, -1.2], [x, y, 1.2], .009, rubber)
       for (const z of [-1.2, 1.2]) rod(frame, [-1.19, y, z], [1.19, y, z], .009, rubber)
@@ -185,7 +192,7 @@ export function buildFdm(type: FdmType = 'open'): Machine {
     for (const x of [-1.19, 1.19]) for (const z of [-1.2, 1.2]) rod(frame, [x, 2.71, z], [x, 2.84, z], .05, steel)
     for (const x of [-1.14, 1.14]) addBox(bridge, [.17, .19, .32], [x, 0, 0], dark)
     fan(frame, [.78, 1.9, -1.34], .24)
-    addBox(frame, [1.7, .028, .035], [0, 3.04, -1.31], std('#e3f5e8', { emissive: '#cce5d4', emissiveIntensity: .8 }))
+    addBox(frame, [1.2, .028, .035], [-.3, 3.04, -1.31], std('#e3f5e8', { emissive: '#cce5d4', emissiveIntensity: .8 }))
   }
 
   // Heated aluminum sandwich with removable textured PEI sheet and pull tab.
@@ -232,19 +239,29 @@ export function buildFdm(type: FdmType = 'open'): Machine {
 
   const spoolParts = buildSpool(.5, .28, MATERIALS.pla.color); spool.add(spoolParts.group)
   spool.position.set(closed ? .72 : -.55, closed ? 2.45 : 3.93, closed ? -1.83 : -.2)
-  const axleStart = spool.position.clone(); axleStart.z += .25
-  rod(frame, axleStart.toArray(), [axleStart.x, axleStart.y, axleStart.z - .6], .054, steel)
-  if (closed) addBox(frame, [.11, .15, .44], [.72, 2.45, -1.52], dark)
-  else {
-    addBox(frame, [.12, .64, .12], [-.55, 3.65, -.52], dark)
-    addBox(frame, [.36, .06, .32], [-.55, 3.42, -.35], accent)
+  const axleZ = closed ? [-2.05, -1.36] : [-.53, .025]
+  rod(frame, [spool.position.x, spool.position.y, axleZ[0]], [spool.position.x, spool.position.y, axleZ[1]], .065, steel)
+  for (const z of axleZ) rod(frame, [spool.position.x, spool.position.y, z - .015], [spool.position.x, spool.position.y, z + .015], .105, accent)
+  if (closed) {
+    addBox(frame, [.34, .5, .08], [.72, 2.22, -1.48], metal)
+    rod(frame, [.72, 2.02, -1.52], [.72, 2.45, -1.61], .055, metal)
+    for (const x of [.61, .83]) rod(frame, [x, 2.08, -1.54], [x, 2.08, -1.43], .028, steel)
+  } else {
+    addBox(frame, [.42, .1, .48], [-.55, 3.43, -.3], metal)
+    addBox(frame, [.18, .58, .1], [-.55, 3.72, -.48], metal)
+    rod(frame, [-.73, 3.48, -.48], [-.55, 3.92, -.48], .045, steel)
+    for (const x of [-.69, -.41]) rod(frame, [x, 3.38, -.2], [x, 3.49, -.2], .028, steel)
+    rod(frame, [.2, 3.3, -.08], [.2, 3.55, .2], .035, metal)
+    const eye = new THREE.Mesh(new THREE.TorusGeometry(.055, .016, 8, 24), steel)
+    eye.rotation.x = Math.PI / 2; eye.position.set(.2, 3.55, .28); frame.add(eye)
   }
   const spoolFace = new THREE.Mesh(new THREE.CircleGeometry(.32, 32), std('#ffffff', { map: label('PLA · 1.75', '#ddd4bd', '#273138'), roughness: .8 }))
   spoolFace.position.z = .155; spool.add(spoolFace)
   const spoolPick = new THREE.Mesh(new THREE.SphereGeometry(.56, 12, 8), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }))
   spoolPick.userData.pick = 'spool'; spoolPick.position.copy(spool.position); root.add(spoolPick)
-  const filament = new THREE.Line(new THREE.BufferGeometry().setFromPoints(Array.from({ length: 33 }, () => new THREE.Vector3())), new THREE.LineBasicMaterial({ color: MATERIALS.pla.color }))
+  const filament = new THREE.Mesh(new THREE.BufferGeometry(), std(MATERIALS.pla.color, { roughness: .5 }))
   filament.frustumCulled = false; root.add(filament)
+  let feedPoints: number[][] = [], feedEnd: number[] = [], feedKey = ''
   const chain: THREE.Mesh[] = []
   for (let i = 0; i < 24; i++) { const link = box(.09, .05, .09, rubber, 0, 0, 0); chain.push(link); root.add(link) }
   const bedCable = new THREE.Mesh(new THREE.BufferGeometry(), rubber); root.add(bedCable)
@@ -277,11 +294,28 @@ export function buildFdm(type: FdmType = 'open'): Machine {
     if (printing) { spool.rotation.z -= dt * .6; fans.forEach(f => f.rotation.z += dt * 18) }
     root.updateMatrixWorld(true)
     const end = head.localToWorld(new THREE.Vector3(0, .41, 0))
-    const start = spool.position.clone().add(new THREE.Vector3(0, .48, 0))
-    const guide = new THREE.Vector3(closed ? .6 : -.5, closed ? 3.03 : 3.42, closed ? -1.4 : -.08)
-    const path = new THREE.CatmullRomCurve3([start, guide, new THREE.Vector3(end.x * .4, Math.max(guide.y, end.y) + .06, end.z - .12), end])
-    const attr = filament.geometry.getAttribute('position') as THREE.BufferAttribute
-    path.getPoints(32).forEach((p, i) => attr.setXYZ(i, p.x, p.y, p.z)); attr.needsUpdate = true; filament.visible = s.loaded || s.phase === 'intro'
+    const nextFeedKey = end.toArray().join(',')
+    if (nextFeedKey !== feedKey) {
+      const path = new THREE.CurvePath<THREE.Vector3>()
+      if (closed) {
+        const start = spool.position.clone().add(new THREE.Vector3(0, .465, 0))
+        const outside = new THREE.Vector3(.72, 3.03, -1.55)
+        const inside = new THREE.Vector3(.72, 3.03, -1.25)
+        path.add(new THREE.CubicBezierCurve3(start, new THREE.Vector3(.72, 3.08, -1.83), new THREE.Vector3(.72, 3.03, -1.68), outside))
+        path.add(new THREE.LineCurve3(outside, inside))
+        path.add(new THREE.CubicBezierCurve3(inside, new THREE.Vector3(.72, 3.22, -.95), end.clone().add(new THREE.Vector3(0, .22, 0)), end))
+      } else {
+        const start = spool.position.clone().add(new THREE.Vector3(.465, 0, 0))
+        const guide = new THREE.Vector3(.2, 3.55, .28)
+        path.add(new THREE.CubicBezierCurve3(start, new THREE.Vector3(.2, 4.2, -.2), new THREE.Vector3(.2, 3.85, .28), guide))
+        path.add(new THREE.CubicBezierCurve3(guide, new THREE.Vector3(.2, 3.02, .28), end.clone().add(new THREE.Vector3(0, .25, 0)), end))
+      }
+      filament.geometry.dispose()
+      filament.geometry = new THREE.TubeGeometry(path, 96, .012, 8, false)
+      feedPoints = path.getPoints(160).map(p => p.toArray())
+      feedEnd = end.toArray(); feedKey = nextFeedKey
+    }
+    filament.visible = true
     const a = new THREE.Vector3(-1.22, gantry.position.y + .1, closed ? -.95 : -.2)
     const b = head.localToWorld(new THREE.Vector3(0, .28, -.14))
     const chainCurve = new THREE.QuadraticBezierCurve3(a, a.clone().lerp(b, .5).add(new THREE.Vector3(0, .22, -.15)), b)
@@ -313,6 +347,6 @@ export function buildFdm(type: FdmType = 'open'): Machine {
   const envelope = closed ? [[-1.52, 0, -2.1], [1.54, 3.5, 1.7]] : [[-1.6, 0, -1.62], [1.8, 4.48, 1.78]]
   return {
     root, camera: new THREE.Vector3(5, 4.2, 6.8), target: new THREE.Vector3(0, closed ? 1.75 : 2.24, 0), spoolPick, cornerPicks, sync,
-    mechanics: () => ({ type, bed: bedGroup.position.toArray(), head: head.getWorldPosition(new THREE.Vector3()).toArray(), nozzle: head.localToWorld(new THREE.Vector3(0, -HEAD_GAP, 0)).toArray(), printTop, envelope })
+    mechanics: () => ({ type, bed: bedGroup.position.toArray(), head: head.getWorldPosition(new THREE.Vector3()).toArray(), nozzle: head.localToWorld(new THREE.Vector3(0, -HEAD_GAP, 0)).toArray(), printTop, envelope, feed: { points: feedPoints, inlet: feedEnd, spool: spool.position.toArray(), radius: .465 } })
   }
 }

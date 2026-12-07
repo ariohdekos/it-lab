@@ -15,8 +15,21 @@ export async function testFdm(browser, base, check, shots = '') {
         await click(`[data-fdm="${type}"]`)
         await page.waitForFunction(t => window.__PRINTER__?.read().mechanics?.type === t, type)
         check(`${prefix}: selection rebuilds the actual mechanism`, (await read()).state.fdmType === type)
+        const feedFits = m => {
+          const { points, inlet, spool, radius } = m.feed
+          const distance = (a, b) => Math.hypot(...a.map((v, i) => v - b[i]))
+          if (!points.length || distance(points.at(-1), inlet) > .0001 || Math.abs(distance(points[0], spool) - radius) > .0001) return false
+          return points.every(([x, y, z]) => {
+            if (!Number.isFinite(x + y + z)) return false
+            if (type === 'open') return !(Math.abs(x) < 1.49 && y > 3.19 && y < 3.41 && z > -.32 && z < -.08)
+            if (z > -1.46 && z < -1.34) return Math.abs(x - .72) < .035 && Math.abs(y - 3.03) < .035
+            if (x > -.92 && x < .32 && y > 3.006 && y < 3.074 && z > -1.348 && z < -1.272) return false
+            return z <= -1.34 || (Math.abs(x) < 1.3 && z < 1.3 && y < 3.3)
+          })
+        }
         const fits = async phase => {
           const d = await read()
+          check(`${prefix}: ${phase} feed joins spool to inlet and clears frame/panel`, feedFits(d.mechanics))
           const canvas = await page.locator('.plab-stage canvas').boundingBox()
           check(`${prefix}: ${phase} envelope fits canvas`, d.projectedEnvelope.length === 8 && d.projectedEnvelope.every(p => p.x >= canvas.x && p.x <= canvas.x + canvas.width && p.y >= canvas.y && p.y <= canvas.y + canvas.height))
           check(`${prefix}: ${phase} captions and controls do not overlap model`, await page.evaluate(() => {
@@ -67,6 +80,7 @@ export async function testFdm(browser, base, check, shots = '') {
           }
           requestAnimationFrame(sample)
         }))
+        check(`${prefix}: moving feed remains connected and clears frame/panel`, samples.every(feedFits))
         check(`${prefix}: nozzle follows deposited layer top`, samples.every(m => Math.abs(m.nozzle[1] - m.printTop) < .001))
         const range = (part, axis) => Math.max(...samples.map(m => m[part][axis])) - Math.min(...samples.map(m => m[part][axis]))
         check(`${prefix}: head travels along X`, range('head', 0) > .001)

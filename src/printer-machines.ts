@@ -12,7 +12,7 @@ export interface Machine {
   target: THREE.Vector3
   spoolPick?: THREE.Object3D
   cornerPicks?: THREE.Object3D[]
-  mechanics?: () => { type: FdmType; bed: number[]; head: number[]; nozzle: number[]; printTop: number; envelope: number[][] }
+  mechanics?: () => { type: FdmType; bed: number[]; head: number[]; nozzle: number[]; printTop: number; envelope: number[][]; feed: { points: number[][]; inlet: number[]; spool: number[]; radius: number } }
   sync(s: PrinterState, shown: number, dt: number, now: number): void
 }
 
