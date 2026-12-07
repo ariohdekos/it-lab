@@ -1,0 +1,83 @@
+export async function testFdm(browser, base, check, shots = '') {
+  for (const width of [1440, 390]) {
+    const context = await browser.newContext({ viewport: { width, height: width === 390 ? 844 : 900 }, deviceScaleFactor: 1, isMobile: width === 390, hasTouch: width === 390 })
+    const page = await context.newPage()
+    const errors = []
+    page.on('pageerror', error => errors.push(String(error)))
+    page.on('console', message => { if (message.type() === 'error' && !/WebGL|GPU|SwiftShader|GroupMarkerNotSet/i.test(message.text())) errors.push(message.text()) })
+    const read = () => page.evaluate(() => window.__PRINTER__.read())
+    const click = selector => page.locator(selector).click()
+    try {
+      await page.goto(`${base}#/printer`)
+      await page.waitForFunction(() => !!window.__PRINTER__)
+      for (const type of ['open', 'closed']) {
+        const prefix = `FDM ${type} ${width}`
+        await click(`[data-fdm="${type}"]`)
+        await page.waitForFunction(t => window.__PRINTER__?.read().mechanics?.type === t, type)
+        check(`${prefix}: selection rebuilds the actual mechanism`, (await read()).state.fdmType === type)
+        const fits = async phase => {
+          const d = await read()
+          const canvas = await page.locator('.plab-stage canvas').boundingBox()
+          check(`${prefix}: ${phase} envelope fits canvas`, d.projectedEnvelope.length === 8 && d.projectedEnvelope.every(p => p.x >= canvas.x && p.x <= canvas.x + canvas.width && p.y >= canvas.y && p.y <= canvas.y + canvas.height))
+          check(`${prefix}: ${phase} captions and controls do not overlap model`, await page.evaluate(() => {
+            const model = document.querySelector('.plab-stage').getBoundingClientRect()
+            return ['.plab-machine-caption', '.plab-hero', '.plab-rail'].every(selector => {
+              const element = document.querySelector(selector)
+              if (!element) return true
+              const r = element.getBoundingClientRect()
+              return r.bottom <= model.top + 1 || r.top >= model.bottom - 1 || r.right <= model.left + 1 || r.left >= model.right - 1
+            })
+          }))
+          check(`${prefix}: ${phase} text fits without horizontal overflow`, await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1 && [...document.querySelectorAll('.plab-machine-caption, .plab-fdm-types button')].every(el => el.scrollWidth <= el.clientWidth + 1)))
+        }
+        await fits('intro')
+        if (width === 390) {
+          await page.evaluate(() => scrollTo(0, 0))
+          const start = await page.locator('[data-start]').boundingBox()
+          check(`${prefix}: start is visible without scrolling`, start.y + start.height <= 844)
+        }
+        if (shots) await page.screenshot({ path: `${shots}/fdm-${type}-intro-${width}.png`, fullPage: true })
+        await click('[data-start]')
+        await click('[data-load]')
+        for (let i = 0; i < 4; i++) await click(`[data-corner="${i}"]`)
+        check(`${prefix}: material and four checks reach setup`, (await read()).state.phase === 'setup')
+        await click(`[data-quality="${shots ? 'fine' : 'fast'}"]`)
+        await click('[data-print]')
+        check(`${prefix}: printing hint describes the selected axes`, (await page.locator('[data-phase="printing"] > p').innerText()).includes(type === 'closed' ? 'стіл поступово опускається' : 'стіл — по Y'))
+        await page.evaluate(() => scrollTo(0, 0))
+        await page.waitForFunction(() => window.__PRINTER__.read().progress > .12)
+        const first = (await read()).mechanics
+        const samples = await page.evaluate(() => new Promise(resolve => {
+          const result = []
+          const sample = () => {
+            result.push(window.__PRINTER__.read().mechanics)
+            if (result.length < 12) requestAnimationFrame(sample)
+            else resolve(result)
+          }
+          requestAnimationFrame(sample)
+        }))
+        check(`${prefix}: nozzle follows deposited layer top`, samples.every(m => Math.abs(m.nozzle[1] - m.printTop) < .001))
+        const range = (part, axis) => Math.max(...samples.map(m => m[part][axis])) - Math.min(...samples.map(m => m[part][axis]))
+        check(`${prefix}: head travels along X`, range('head', 0) > .001)
+        check(`${prefix}: correct moving axes`, type === 'open' ? range('bed', 2) > .001 && range('head', 2) < .001 && range('bed', 1) < .001 : range('head', 2) > .001 && range('bed', 2) < .001 && range('head', 1) < .001)
+        await page.waitForFunction(() => window.__PRINTER__.read().progress > .5)
+        const second = (await read()).mechanics
+        check(`${prefix}: correct vertical motion`, type === 'open' ? second.head[1] > first.head[1] + .1 : second.bed[1] < first.bed[1] - .1)
+        await fits('printing')
+        if (shots) {
+          await page.screenshot({ path: `${shots}/fdm-${type}-viewport-${width}.png` })
+          await page.screenshot({ path: `${shots}/fdm-${type}-printing-${width}.png`, fullPage: true })
+          await page.locator('.plab-stage').screenshot({ path: `${shots}/fdm-${type}-close-${width}.png` })
+        }
+        await page.waitForFunction(() => window.__PRINTER__.read().state.phase === 'done', null, { timeout: 120000 })
+        const done = await read()
+        check(`${prefix}: full workflow finishes with three stars`, done.state.score === 100 && done.state.stars === 3 && done.progress === 1)
+        await fits('done')
+        if (shots) await page.screenshot({ path: `${shots}/fdm-${type}-done-${width}.png`, fullPage: true })
+        await click('[data-switch]')
+        check(`${prefix}: reset retains selected construction`, (await read()).state.fdmType === type)
+      }
+      check(`FDM ${width}: no runtime or geometry merge errors`, errors.length === 0)
+    } finally { await context.close() }
+  }
+}

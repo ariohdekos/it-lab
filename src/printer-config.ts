@@ -1,4 +1,9 @@
 export type TechId = 'fdm' | 'sla' | 'sls' | 'slm' | 'mj' | 'bj'
+export type FdmType = 'open' | 'closed'
+export const FDM_TYPES = {
+  open: { name: 'Відкритий · bedslinger', model: 'OPEN 225', detail: 'Головка рухається по X, стіл — по Y; портал піднімається по Z. Котушка зверху, PEI-пластина та два Z-гвинти.' },
+  closed: { name: 'Закритий · CoreXY', model: 'CORE 220', detail: 'Головка рухається по XY на карбонових напрямних, стіл опускається по Z. Закрита камера, прозорі панелі та скляні дверцята.' }
+} as const
 export type QualityId = 'fine' | 'standard' | 'fast'
 export type MaterialId = string
 

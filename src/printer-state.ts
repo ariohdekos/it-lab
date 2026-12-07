@@ -1,11 +1,12 @@
 import { COPY3D, LAYERS, MATERIALS, POINTS, TECHNOLOGIES } from './printer-config.ts'
-import type { Material, QualityId, TechId } from './printer-config.ts'
+import type { FdmType, Material, QualityId, TechId } from './printer-config.ts'
 
 export type PrinterPhase = 'intro' | 'material' | 'prep' | 'setup' | 'printing' | 'done'
 
 export interface PrinterNotice { text: string; kind: 'info' | 'success' | 'error' }
 export interface PrinterState {
   tech: TechId
+  fdmType: FdmType
   phase: PrinterPhase
   material: string
   quality: QualityId
@@ -36,10 +37,10 @@ const materialDefaults = (material: Material) => ({
   bed: material.recommended?.bed ?? 0
 })
 
-export const initialPrinterState = (tech: TechId = 'fdm'): PrinterState => {
+export const initialPrinterState = (tech: TechId = 'fdm', fdmType: FdmType = 'open'): PrinterState => {
   const first = TECHNOLOGIES[tech].materials[0]
   return {
-    tech, phase: 'intro', material: first.id, quality: 'standard',
+    tech, fdmType, phase: 'intro', material: first.id, quality: 'standard',
     ...materialDefaults(first),
     loaded: false, prep: [], progress: 0, attempts: 0,
     startedAt: null, finishedAt: null, score: 0, stars: 0, notice: null
@@ -95,8 +96,13 @@ export const printer = {
   subscribe: (fn: () => void) => { listeners.add(fn); return () => { listeners.delete(fn) } },
   selectTech(tech: TechId) {
     if (state.phase !== 'intro' || state.tech === tech) return false
-    state = initialPrinterState(tech)
+    state = initialPrinterState(tech, state.fdmType)
     listeners.forEach(fn => fn())
+    return true
+  },
+  selectFdm(fdmType: FdmType) {
+    if (state.phase !== 'intro' || state.tech !== 'fdm' || state.fdmType === fdmType) return false
+    emit({ fdmType })
     return true
   },
   start() {
@@ -198,10 +204,10 @@ export const printer = {
     })
   },
   reset() {
-    const { tech, material, quality } = state
+    const { tech, fdmType, material, quality } = state
     const chosen = materialOf(tech, material)
     state = {
-      ...initialPrinterState(tech),
+      ...initialPrinterState(tech, fdmType),
       material: chosen.id,
       ...materialDefaults(chosen),
       quality

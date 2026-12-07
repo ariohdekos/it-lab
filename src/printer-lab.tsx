@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { ArrowUpRight, Check, ChevronLeft, RotateCcw, Star } from 'lucide-react'
-import { COPY3D, LAYERS, TECH_IDS, TECHNOLOGIES } from './printer-config'
-import type { QualityId } from './printer-config'
+import { COPY3D, FDM_TYPES, LAYERS, TECH_IDS, TECHNOLOGIES } from './printer-config'
+import type { FdmType, QualityId } from './printer-config'
 import { canPrint, printer, printSeconds, readBest } from './printer-state'
 import { PrinterScene } from './printer-scene'
 
@@ -30,12 +30,12 @@ export function PrinterLab() {
     if (!host) return
     let scene: PrinterScene | null = null
     try {
-      scene = new PrinterScene(host, s.tech)
+      scene = new PrinterScene(host, s.tech, s.fdmType)
       setReady(true)
       setFallback(false)
     } catch { setFallback(true) }
     return () => { scene?.dispose() }
-  }, [s.tech])
+  }, [s.tech, s.fdmType])
 
   const timeLeft = Math.max(0, Math.round((1 - s.progress) * printSeconds(s.tech, s.quality)))
   const layers = Math.max(1, Math.min(LAYERS, Math.ceil(s.progress * LAYERS)))
@@ -44,6 +44,11 @@ export function PrinterLab() {
   return (
     <div className={`plab ${started ? 'started' : 'intro'} ${s.phase === 'done' ? 'done' : ''} tech-${s.tech}`}>
       <main className="plab-stage" ref={hostRef}/>
+      {s.tech === 'fdm' && <section className="plab-machine-caption" aria-label="Будова принтера">
+        <b>{FDM_TYPES[s.fdmType].model} · {FDM_TYPES[s.fdmType].name}</b>
+        <p>{FDM_TYPES[s.fdmType].detail}</p>
+        <small>Обертайте модель перетягуванням · навчальна модель без бренду</small>
+      </section>}
 
       <header className="plab-header">
         <a className="brand" href="#/" aria-label={`${COPY3D.brand} — усі лабораторії`} title="Усі лабораторії">
@@ -87,6 +92,11 @@ export function PrinterLab() {
             })}
           </div>
 
+          {s.tech === 'fdm' && <div className="plab-fdm-types" role="radiogroup" aria-label="Конструкція FDM-принтера">
+            {(Object.keys(FDM_TYPES) as FdmType[]).map(type => <button key={type} role="radio" aria-checked={s.fdmType === type} data-fdm={type} onClick={() => printer.selectFdm(type)}>
+              <b>{FDM_TYPES[type].model}</b><span>{FDM_TYPES[type].name}</span>
+            </button>)}
+          </div>}
           <div className="plab-facts">
             <p className="principle"><span>{COPY3D.facts.principle}</span>{tech.principle}</p>
             <div className="plab-fact-row">
@@ -95,7 +105,7 @@ export function PrinterLab() {
             </div>
             <p className="pros"><i>+</i>{tech.pros}</p>
             <p className="cons"><i>−</i>{tech.cons}</p>
-            <p className="models">{COPY3D.facts.models}: <b>{tech.models.join(' · ')}</b></p>
+            <p className="models">{COPY3D.facts.models}: <b>{s.tech === 'fdm' ? 'OPEN 225 · CORE 220 (навчальні)' : tech.models.join(' · ')}</b></p>
           </div>
 
           <button className="start-button" data-start onClick={() => printer.start()} disabled={!ready || fallback}>
@@ -146,8 +156,8 @@ export function PrinterLab() {
 
           {s.phase === 'prep' && (
             <div className="plab-card" data-phase="prep">
-              <h2>{tech.prepTitle}</h2>
-              <p>{tech.prepText}</p>
+              <h2>{s.tech === 'fdm' && s.fdmType === 'closed' ? 'Перевірка площини стола' : tech.prepTitle}</h2>
+              <p>{s.tech === 'fdm' && s.fdmType === 'closed' ? 'Перевірте чотири точки PEI-пластини датчиком. У CoreXY стіл рухається по Z; це навчальна перевірка, а не ручне обертання регуляторів.' : tech.prepText}</p>
               {s.tech === 'fdm' ? (
                 <>
                   <div className="plab-level">
@@ -242,7 +252,7 @@ export function PrinterLab() {
           {s.phase === 'printing' && (
             <div className="plab-card" data-phase="printing">
               <h2>{COPY3D.printing.title}</h2>
-              <p>{tech.printingText}</p>
+              <p>{s.tech === 'fdm' && s.fdmType === 'closed' ? 'Головка рухається по XY, а стіл поступово опускається по Z. Закрита камера допомагає утримувати стабільну температуру.' : tech.printingText}</p>
               <div
                 className="plab-progress" data-progress role="progressbar"
                 aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(s.progress * 100)}

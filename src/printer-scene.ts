@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { LAYERS, TECHNOLOGIES } from './printer-config'
-import type { TechId } from './printer-config'
+import type { FdmType, TechId } from './printer-config'
 import { buildMachine } from './printer-machines'
 import type { Machine } from './printer-machines'
 import { buildWorkshop, contactShadow, woodTexture } from './printer-parts'
@@ -34,7 +34,7 @@ export class PrinterScene {
   ro: ResizeObserver
   canvas: HTMLCanvasElement
 
-  constructor(public hostEl: HTMLElement, tech: TechId) {
+  constructor(public hostEl: HTMLElement, tech: TechId, fdmType: FdmType = 'open') {
     this.host = hostEl
     this.tech = tech
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' })
@@ -56,7 +56,7 @@ export class PrinterScene {
 
     this.buildLights()
     this.buildDesk()
-    this.machine = buildMachine(tech)
+    this.machine = buildMachine(tech, fdmType)
     this.root.add(this.machine.root)
     this.scene.add(this.root)
     this.scene.updateMatrixWorld(true)
@@ -102,6 +102,11 @@ export class PrinterScene {
     const warm = new THREE.PointLight('#ffd6b0', 14, 18, 2)
     warm.position.set(4.2, 4.4, 3.6)
     this.scene.add(hemi, key, rim, warm)
+    if (this.tech === 'fdm') {
+      const fill = new THREE.DirectionalLight('#edf5ff', 1.8)
+      fill.position.set(3, 4, 6)
+      this.scene.add(fill)
+    }
   }
 
   buildDesk() {
@@ -179,6 +184,24 @@ export class PrinterScene {
     const width = Math.max(1, this.host.clientWidth)
     const aspect = Math.max(.4, this.camera.aspect)
     const narrow = width < 760
+    if (this.tech === 'fdm') {
+      this.camera.fov = 40
+      this.camera.updateProjectionMatrix()
+      this.viewTarget.copy(this.machine.target)
+      const envelope = this.machine.mechanics!().envelope
+      const direction = this.machine.camera.clone().sub(this.machine.target)
+      this.pullback = .7
+      for (; this.pullback < 3; this.pullback += .025) {
+        this.homeCamera()
+        this.camera.lookAt(this.viewTarget)
+        this.camera.updateMatrixWorld(true)
+        const points = [0, 1].flatMap(x => [0, 1].flatMap(y => [0, 1].map(z => new THREE.Vector3(envelope[x][0], envelope[y][1], envelope[z][2]).project(this.camera))))
+        if (points.every(p => Math.abs(p.x) < .88 && Math.abs(p.y) < .88)) break
+      }
+      this.controls?.target.copy(this.viewTarget)
+      this.controls && (this.controls.maxDistance = Math.max(18, direction.length() * this.pullback * 1.5))
+      return
+    }
     this.camera.fov = narrow ? 47 : 40
     this.pullback = narrow ? 1.36 : Math.min(1.6, Math.max(1, 1.55 / aspect))
     this.shift = narrow ? 0 : Math.max(0, 1.5 - aspect) * .6
@@ -223,7 +246,7 @@ export class PrinterScene {
         this.homeCamera()
         this.controls.target.copy(this.viewTarget)
       }
-      this.controls.autoRotate = s.phase === 'printing'
+      this.controls.autoRotate = s.phase === 'printing' && this.tech !== 'fdm'
       this.lastPhase = s.phase
     }
 
@@ -259,7 +282,10 @@ export class PrinterScene {
     this.scene.updateMatrixWorld(true)
     const s = printer.get()
     const spool = this.machine.spoolPick?.getWorldPosition(new THREE.Vector3()) ?? null
+    const mechanics = this.machine.mechanics?.()
+    const projectedEnvelope = mechanics ? [0, 1].flatMap(x => [0, 1].flatMap(y => [0, 1].map(z => this.project(new THREE.Vector3(mechanics.envelope[x][0], mechanics.envelope[y][1], mechanics.envelope[z][2]))))) : []
     return {
+      mechanics, projectedEnvelope,
       state: structuredClone(s),
       tech: this.tech,
       layer: layerCount(),

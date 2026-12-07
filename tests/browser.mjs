@@ -8,6 +8,7 @@ import { chromium } from 'playwright-core'
 import { testAtx } from './atx-browser.mjs'
 import { testDrag } from './drag-browser.mjs'
 import { testDynamicMic } from './mic-browser.mjs'
+import { testFdm } from './fdm-browser.mjs'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const PORT = 4433
@@ -116,6 +117,7 @@ const startLab = async page => {
 await waitForServer()
 const browser = await launch()
 try {
+  await testFdm(browser, URL, check)
   await testDynamicMic(browser, URL, check)
   await testDrag(browser, URL, check)
   await testAtx(browser, URL, check)
