@@ -604,8 +604,17 @@ export class PeriScene {
         : state.phase === 'build' && !state.build.includes(id) ? 1 : 0
       if (Math.abs(rig.progress - target) > .004) settled = false
     })
+    const visibleBox = new THREE.Box3()
+    for (const box of Object.values(boxes)) visibleBox.union(new THREE.Box3(new THREE.Vector3(...box.min), new THREE.Vector3(...box.max)))
+    const projectedBounds = []
+    if (!visibleBox.isEmpty()) {
+      for (const x of [visibleBox.min.x, visibleBox.max.x]) for (const y of [visibleBox.min.y, visibleBox.max.y]) for (const z of [visibleBox.min.z, visibleBox.max.z]) {
+        projectedBounds.push(this.project(new THREE.Vector3(x, y, z)))
+      }
+    }
     return {
       drag: this.drag.diagnostics(),
+      projectedBounds,
       state: structuredClone(state),
       device: this.device,
       variant: this.variant,

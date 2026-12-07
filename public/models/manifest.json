@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-04T07:17:47.479Z",
+  "generated": "2026-12-07T13:32:48.093Z",
   "variants": [
     {
       "name": "ram-ddr4",
@@ -99,9 +99,9 @@
     },
     {
       "name": "mic-dynamic",
-      "raw": 1267216,
-      "main": 98196,
-      "lod": 71392
+      "raw": 6704092,
+      "main": 413420,
+      "lod": 205348
     },
     {
       "name": "mic-condenser",

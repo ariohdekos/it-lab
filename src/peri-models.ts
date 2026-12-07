@@ -1642,132 +1642,154 @@ function buildMic(variant: string, order: string[]): DeviceModel {
   const ledRefs: THREE.Mesh[] = []
 
   if (variant === 'dynamic') {
-    /* Handheld dynamic vocal mic: ball grille, tapered metal body,
-     * on/off switch, XLR at the bottom. 1 unit ≈ 10 cm. */
-    const body = new THREE.Mesh(new THREE.CylinderGeometry(.155, .12, 1.05, 36), bodyMat)
-    body.position.y = .62
-    body.castShadow = body.receiveShadow = true
-
-    rig('shell', [-.48, .04, -.1], g => {
-      g.add(body)
-      for (const y of [.32, .62, .92]) {
-        const ring = new THREE.Mesh(new THREE.TorusGeometry(.148, .01, 10, 36), chrome)
-        ring.rotation.x = Math.PI / 2
-        ring.position.y = y
-        g.add(ring)
-      }
-      const seam = new THREE.Mesh(new THREE.CylinderGeometry(.157, .157, .006, 36), std('#202522', { roughness: .6, metalness: .3 }))
-      seam.position.y = .5
-      g.add(seam)
-      const badge = new THREE.Mesh(new THREE.PlaneGeometry(.2, .075), new THREE.MeshStandardMaterial({
-        map: badgeTexture('DYNAMIC', 'DM-10 · 600 Ω', '#d86231'), roughness: .65
-      }))
-      badge.position.set(0, .72, .154)
-      g.add(badge)
-      const switchPlate = new THREE.Mesh(new THREE.BoxGeometry(.09, .035, .05), std('#b6bcb8', { metalness: .7, roughness: .3 }))
-      switchPlate.position.set(.15, .7, .09)
-      g.add(switchPlate)
-      const toggle = new THREE.Mesh(new THREE.BoxGeometry(.04, .022, .03), std('#d8d3c4', { roughness: .5 }))
-      toggle.position.set(.15, .722, .092)
-      g.add(toggle)
-      for (let i = 0; i < 4; i++) {
-        const vent = new THREE.Mesh(new THREE.BoxGeometry(.07, .008, .012), std('#1b1f1d', { roughness: .7 }))
-        vent.position.set(-.15, .3 + i * .028, .105)
-        g.add(vent)
-      }
-      const led = new THREE.Mesh(new THREE.SphereGeometry(.014, 12, 10), std('#d7683f', { emissive: '#d86231', emissiveIntensity: .5 }))
-      led.position.set(.15, .66, .135)
-      g.add(led)
-      ledRefs.push(led)
-    })
-
-    rig('grille', [.05, .82, .02], g => {
-      const mesh = new THREE.Mesh(new THREE.SphereGeometry(.185, 44, 28, 0, Math.PI * 2, 0, Math.PI / 2), grilleMat)
-      mesh.position.y = 1.17
+    // 1 unit = 150 mm, as for the condenser: 180 mm long, Ø63 mm grille.
+    const satin = std('#969eaa', { metalness: .8, roughness: .38 })
+    const handle = std('#30343b', { metalness: .45, roughness: .48 })
+    const cylinder = (g: THREE.Group, top: number, bottom: number, height: number, y: number, material: THREE.Material, z = 0) => {
+      const mesh = new THREE.Mesh(new THREE.CylinderGeometry(top, bottom, height, 48), material)
+      mesh.position.set(0, y, z)
+      mesh.castShadow = mesh.receiveShadow = true
+      g.add(mesh)
+      return mesh
+    }
+    const ring = (g: THREE.Group, radius: number, tube: number, y: number, material: THREE.Material) => {
+      const mesh = new THREE.Mesh(new THREE.TorusGeometry(radius, tube, 6, 64), material)
+      mesh.rotation.x = Math.PI / 2
+      mesh.position.y = y
       mesh.castShadow = true
       g.add(mesh)
-      const cap = new THREE.Mesh(new THREE.CircleGeometry(.05, 24), chrome)
-      cap.rotation.x = -Math.PI / 2
-      cap.position.y = 1.355
-      g.add(cap)
-      const rim = new THREE.Mesh(new THREE.TorusGeometry(.182, .008, 8, 40), chrome)
-      rim.rotation.x = Math.PI / 2
-      rim.position.y = 1.17
-      g.add(rim)
-      const band = new THREE.Mesh(new THREE.CylinderGeometry(.188, .188, .035, 36), chrome)
-      band.position.y = 1.145
-      g.add(band)
-      const seam = new THREE.Mesh(new THREE.TorusGeometry(.185, .004, 6, 40), std('#5a605d', { metalness: .6, roughness: .4 }))
-      seam.rotation.x = Math.PI / 2
-      seam.position.y = 1.24
-      g.add(seam)
+    }
+
+    rig('shell', [-.95, .05, -.25], g => {
+      // Open lower end: the recessed XLR insert, not a cylinder cap, closes it.
+      const body = new THREE.Mesh(new THREE.CylinderGeometry(.116, .085, .765, 64, 1, true), handle)
+      body.position.y = .8825
+      body.castShadow = body.receiveShadow = true
+      g.add(body)
+      cylinder(g, .139, .116, .072, 1.301, satin)
+      ring(g, .137, .003, 1.335, darkMat)
+      const badge = new THREE.Mesh(new THREE.CylinderGeometry(.115, .110, .12, 32, 1, true, -.9, 1.8), std('#ffffff', {
+        map: canvasTexture(512, 256, (ctx, w, h) => {
+          ctx.fillStyle = '#272c32'; ctx.fillRect(0, 0, w, h)
+          ctx.strokeStyle = '#818b95'; ctx.lineWidth = 5; ctx.strokeRect(5, 5, w - 10, h - 10)
+          ctx.fillStyle = '#eeeae0'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
+          ctx.font = 'bold 70px sans-serif'; ctx.fillText('DYNAMIC', w / 2, 88)
+          ctx.font = 'bold 65px sans-serif'; ctx.fillText('600 Ω', w / 2, 179)
+        }), roughness: .65
+      }))
+      badge.position.y = 1.16
+      g.add(badge)
+
+      // A tapered C-clip embraces the handle; its open mouth faces the user.
+      const profile = [[.101, .84], [.125, .84], [.131, .99], [.107, .99], [.101, .84]].map(([r, y]) => new THREE.Vector2(r, y))
+      const clip = new THREE.Mesh(new THREE.LatheGeometry(profile, 48, .7, Math.PI * 2 - 1.4), darkMat)
+      clip.castShadow = true
+      g.add(clip)
+      const lug = rounded(.075, .11, .13, .016, darkMat)
+      lug.position.set(0, .915, -.17)
+      g.add(lug)
+      const pivot = cylinder(g, .044, .044, .1, 0, satin)
+      pivot.rotation.z = Math.PI / 2
+      pivot.position.set(0, .915, -.23)
+      const screw = cylinder(g, .032, .032, .012, 0, chrome)
+      screw.rotation.z = Math.PI / 2
+      screw.position.set(.057, .915, -.23)
+      const slot = new THREE.Mesh(new THREE.BoxGeometry(.002, .005, .037), darkMat)
+      slot.position.set(.064, .915, -.23)
+      g.add(slot)
+      cylinder(g, .024, .024, .82, .49, satin, -.23)
+      cylinder(g, .035, .035, .08, .49, darkMat, -.23)
+      cylinder(g, .34, .37, .06, .045, darkMat, -.23)
+      cylinder(g, .35, .35, .012, .009, foamMat, -.23)
+
+      const socketProfile = [[.069, .5], [.087, .5], [.089, .55], [.069, .55], [.069, .5]].map(([r, y]) => new THREE.Vector2(r, y))
+      g.add(new THREE.Mesh(new THREE.LatheGeometry(socketProfile, 48), satin))
+      cylinder(g, .069, .069, .012, .545, darkMat)
+      for (let i = 0; i < 3; i++) {
+        const angle = i * Math.PI * 2 / 3
+        const pin = cylinder(g, .007, .007, .033, .5225, chrome)
+        pin.position.x = Math.sin(angle) * .035
+        pin.position.z = Math.cos(angle) * .035
+      }
+      const key = new THREE.Mesh(new THREE.BoxGeometry(.014, .025, .009), satin)
+      key.position.set(0, .52, -.065)
+      g.add(key)
     })
 
-    rig('capsule', [.3, .55, .35], g => {
-      const capsule = new THREE.Mesh(new THREE.CylinderGeometry(.1, .1, .2, 28), darkMat)
-      capsule.position.y = 1.12
-      capsule.castShadow = true
-      g.add(capsule)
-      const magnet = new THREE.Mesh(new THREE.CylinderGeometry(.095, .095, .075, 28), std('#555a56', { metalness: .7, roughness: .35 }))
-      magnet.position.y = 1.07
-      g.add(magnet)
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(.075, .075, .018, 24), chrome)
-      pole.position.y = 1.11
-      g.add(pole)
-      for (let i = 0; i < 4; i++) {
-        const coil = new THREE.Mesh(new THREE.TorusGeometry(.086, .005, 8, 28), std('#b5854f', { metalness: .85, roughness: .28 }))
-        coil.rotation.x = Math.PI / 2
-        coil.position.y = 1.025 + i * .02
-        g.add(coil)
+    rig('grille', [0, .72, 0], g => {
+      // Actual round wire and open apertures; foam sits behind, not on the mesh.
+      const wires: THREE.BufferGeometry[] = []
+      for (let row = 1; row <= 32; row++) {
+        const theta = row / 32 * 2.42
+        const latitude = new THREE.TorusGeometry(.21 * Math.sin(theta), .0021, 5, 64)
+        latitude.rotateX(Math.PI / 2)
+        latitude.translate(0, 1.49 + .21 * Math.cos(theta), 0)
+        wires.push(latitude)
       }
-      const diaphragm = new THREE.Mesh(new THREE.SphereGeometry(.096, 28, 12, 0, Math.PI * 2, 0, Math.PI / 2), std('#d8d3c4', { roughness: .5, metalness: .05 }))
-      diaphragm.scale.y = .2
-      diaphragm.position.y = 1.155
+      for (let col = 0; col < 56; col++) {
+        const phi = col / 56 * Math.PI * 2
+        const points = Array.from({ length: 41 }, (_, i) => {
+          const theta = i / 40 * 2.42
+          const radius = .212 + .0006 * Math.cos(theta / 2.42 * 32 * Math.PI * 2)
+          return new THREE.Vector3(radius * Math.sin(theta) * Math.sin(phi), 1.49 + radius * Math.cos(theta), radius * Math.sin(theta) * Math.cos(phi))
+        })
+        wires.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), 48, .0021, 5, false))
+      }
+      const mesh = new THREE.Mesh(mergeGeometries(wires, false)!, satin)
+      wires.forEach(geometry => geometry.dispose())
+      mesh.castShadow = mesh.receiveShadow = true
+      g.add(mesh)
+      const foam = new THREE.Mesh(new THREE.SphereGeometry(.196, 48, 32, 0, Math.PI * 2, 0, 2.42), foamMat)
+      foam.position.y = 1.49
+      g.add(foam)
+      ring(g, .211, .004, 1.49, satin)
+      ring(g, .14, .004, 1.332, satin)
+    })
+
+    rig('capsule', [.52, .35, .25], g => {
+      cylinder(g, .097, .09, .15, 1.405, darkMat)
+      cylinder(g, .086, .086, .06, 1.37, satin)
+      for (let i = 0; i < 5; i++) ring(g, .08, .004, 1.4 + i * .012, std('#b5854f', { metalness: .8, roughness: .35 }))
+      const diaphragm = new THREE.Mesh(new THREE.SphereGeometry(.092, 32, 12, 0, Math.PI * 2, 0, Math.PI / 2), std('#d8d3c4', { roughness: .45, metalness: .2 }))
+      diaphragm.scale.y = .18
+      diaphragm.position.y = 1.48
       g.add(diaphragm)
     })
 
-    rig('pcb', [-.78, .3, .08], g => {
-      const board = new THREE.Mesh(new THREE.BoxGeometry(.14, .012, .26), green)
-      board.position.y = .52
-      board.castShadow = true
+    rig('pcb', [-.55, .12, .5], g => {
+      const board = new THREE.Mesh(new THREE.BoxGeometry(.085, .31, .012), green)
+      board.position.y = .92
       g.add(board)
-      const chip = new THREE.Mesh(new THREE.BoxGeometry(.07, .018, .07), std('#1f231f', { roughness: .55 }))
-      chip.position.set(0, .535, .04)
-      g.add(chip)
-      const chipTop = new THREE.Mesh(new THREE.PlaneGeometry(.06, .06), new THREE.MeshStandardMaterial({ map: chipTexture('MX-2', 'PREAMP'), roughness: .7 }))
-      chipTop.rotation.x = -Math.PI / 2
-      chipTop.position.set(0, .545, .04)
-      g.add(chipTop)
-      const cap = new THREE.Mesh(new THREE.CylinderGeometry(.022, .022, .05, 12), std('#3a4a52', { metalness: .45, roughness: .4 }))
-      cap.position.set(-.04, .55, -.03)
-      g.add(cap)
+      const transformer = rounded(.063, .1, .048, .008, darkMat)
+      transformer.position.set(0, .94, .031)
+      g.add(transformer)
+      for (const x of [-.028, .028]) {
+        const lead = new THREE.Mesh(new THREE.BoxGeometry(.006, .24, .006), chrome)
+        lead.position.set(x, .92, .013)
+        g.add(lead)
+      }
     })
 
-    rig('connector', [0, .02, .58], g => {
-      const housing = new THREE.Mesh(new THREE.CylinderGeometry(.105, .105, .16, 24), chrome)
-      housing.position.y = .13
-      housing.castShadow = true
-      g.add(housing)
-      const insert = new THREE.Mesh(new THREE.CylinderGeometry(.09, .09, .03, 24), std('#1d211f', { roughness: .55 }))
-      insert.position.y = .06
-      g.add(insert)
-      for (let i = 0; i < 3; i++) {
-        const pin = new THREE.Mesh(new THREE.CylinderGeometry(.011, .011, .045, 10), std('#d2b071', { metalness: .88, roughness: .22 }))
-        const angle = i / 3 * Math.PI * 2 + Math.PI / 2
-        pin.position.set(Math.cos(angle) * .04, .028, Math.sin(angle) * .04)
-        g.add(pin)
-      }
-      const lock = new THREE.Mesh(new THREE.BoxGeometry(.028, .055, .05), chrome)
-      lock.position.set(.11, .13, 0)
-      g.add(lock)
-      const collar = new THREE.Mesh(new THREE.TorusGeometry(.1, .008, 8, 28), std('#8d938f', { metalness: .7, roughness: .35 }))
-      collar.rotation.x = Math.PI / 2
-      collar.position.y = .21
-      g.add(collar)
+    rig('connector', [.8, .02, .58], g => {
+      cylinder(g, .068, .068, .17, .415, satin)
+      cylinder(g, .068, .038, .1, .28, darkMat)
+      for (let i = 0; i < 4; i++) ring(g, .04 + i * .006, .003, .245 + i * .02, darkMat)
+      const latch = rounded(.028, .052, .007, .003, chrome)
+      latch.position.set(0, .423, .07)
+      g.add(latch)
+      const cable = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0, .23, 0), new THREE.Vector3(.05, .14, .05),
+        new THREE.Vector3(.2, .11, -.14), new THREE.Vector3(.12, .16, -.29),
+        new THREE.Vector3(.045, .25, -.24), new THREE.Vector3(.045, .11, -.26),
+        new THREE.Vector3(.29, .09, -.43), new THREE.Vector3(.43, .025, -.47),
+        new THREE.Vector3(.65, .02, -.48)
+      ]), 64, .012, 8), foamMat)
+      cable.castShadow = true
+      g.add(cable)
     })
 
     addPlaque(root, 'ДИНАМІЧНИЙ · ручний', 'котушка в магніті · XLR · без живлення', '#d86231', 1.15, .72)
-    addContact(root, .78, .78, .36, 0)
+    addContact(root, .86, .86, .3, 0)
   } else if (variant === 'condenser') {
     /* 1 unit = 150 mm. Side-address mic: Ø42 × 150 mm, 135 mm desk
      * base, 69 mm shock mount, 72 mm pop filter; capsule faces +Z. */
