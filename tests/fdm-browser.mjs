@@ -1,6 +1,6 @@
 export async function testFdm(browser, base, check, shots = '') {
-  for (const width of [1440, 390]) {
-    const context = await browser.newContext({ viewport: { width, height: width === 390 ? 844 : 900 }, deviceScaleFactor: 1, isMobile: width === 390, hasTouch: width === 390 })
+  for (const width of [2434, 1440, 390]) {
+    const context = await browser.newContext({ viewport: { width, height: width === 390 ? 844 : width === 2434 ? 1291 : 900 }, deviceScaleFactor: 1, isMobile: width === 390, hasTouch: width === 390 })
     const page = await context.newPage()
     const errors = []
     page.on('pageerror', error => errors.push(String(error)))
@@ -31,6 +31,17 @@ export async function testFdm(browser, base, check, shots = '') {
           check(`${prefix}: ${phase} text fits without horizontal overflow`, await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1 && [...document.querySelectorAll('.plab-machine-caption, .plab-fdm-types button')].every(el => el.scrollWidth <= el.clientWidth + 1)))
         }
         await fits('intro')
+        check(`${prefix}: intro has no scrim over the canvas`, await page.locator('.plab-hero').evaluate(el => {
+          const scrim = getComputedStyle(el, '::before')
+          return scrim.display === 'none' || scrim.content === 'none'
+        }))
+        check(`${prefix}: canvas and ancestors remain opaque and unfiltered`, await page.locator('.plab-stage canvas').evaluate(canvas => {
+          for (let el = canvas; el; el = el.parentElement) {
+            const style = getComputedStyle(el)
+            if (style.opacity !== '1' || style.filter !== 'none') return false
+          }
+          return true
+        }))
         if (width === 390) {
           await page.evaluate(() => scrollTo(0, 0))
           const start = await page.locator('[data-start]').boundingBox()
@@ -41,7 +52,7 @@ export async function testFdm(browser, base, check, shots = '') {
         await click('[data-load]')
         for (let i = 0; i < 4; i++) await click(`[data-corner="${i}"]`)
         check(`${prefix}: material and four checks reach setup`, (await read()).state.phase === 'setup')
-        await click(`[data-quality="${shots ? 'fine' : 'fast'}"]`)
+        await click('[data-quality="fine"]')
         await click('[data-print]')
         check(`${prefix}: printing hint describes the selected axes`, (await page.locator('[data-phase="printing"] > p').innerText()).includes(type === 'closed' ? 'стіл поступово опускається' : 'стіл — по Y'))
         await page.evaluate(() => scrollTo(0, 0))

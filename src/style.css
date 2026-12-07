@@ -1741,9 +1741,9 @@ h1, h2, h3, p { margin-top: 0; }
 }
 
 /* ---- phase 2: final visual fixes ---- */
-/* A feathered scrim keeps intro copy readable over the printer model. */
+/* Only overlay layouts need a scrim; FDM keeps text beside the canvas. */
 @media (min-width: 761px) {
-  .plab-hero.plab-intro::before {
+  .plab:not(.tech-fdm) .plab-hero.plab-intro::before {
     content: ''; position: absolute; z-index: -1; inset: -30px -110px -26px -44px;
     background: linear-gradient(90deg, #ece8dffb 0 66%, #ece8dff2 84%, #ece8df00 100%);
     border-radius: 26px;
