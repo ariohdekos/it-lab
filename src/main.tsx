@@ -21,6 +21,7 @@ import { Hub } from './hub'
 import './style.css'
 
 const PrinterLab = lazy(() => import('./printer-lab').then(module => ({ default: module.PrinterLab })))
+const PaperLab = lazy(() => import('./paper-lab').then(module => ({ default: module.PaperLab })))
 const PeriLab = lazy(() => import('./peri-lab').then(module => ({ default: module.PeriLab })))
 const AtxLab = lazy(() => import('./atx-lab').then(module => ({ default: module.AtxLab })))
 
@@ -875,12 +876,15 @@ function Root() {
   useEffect(() => {
     document.title = route === 'pc' || route === 'pc-basic' ? 'Архітектура ПК — ІТ-лабораторія'
       : route === 'printer' ? '3D-принтер — ІТ-лабораторія'
+      : route === 'paper-printer' ? 'Принтер — ІТ-лабораторія'
+      : route === 'plotter' ? 'Плоттер — ІТ-лабораторія'
       : route === 'peripherals' ? 'Зовнішня і внутрішня пам’ять — ІТ-лабораторія'
       : 'ІТ-лабораторія — інтерактивні 3D-лабораторії'
   }, [route])
   if (route === 'pc-basic') return <PcLab/>
   if (route === 'pc') return <Suspense fallback={<div className="lab-boot" role="status">Готуємо ATX-збірку…</div>}><AtxLab/></Suspense>
   if (route === 'printer') return <Suspense fallback={<div className="lab-boot" role="status">Готуємо лабораторію…</div>}><PrinterLab/></Suspense>
+  if (route === 'paper-printer' || route === 'plotter') return <Suspense fallback={<div className="lab-boot" role="status">Готуємо лабораторію…</div>}><PaperLab key={route} plotter={route === 'plotter'}/></Suspense>
   if (route === 'peripherals') return <Suspense fallback={<div className="lab-boot" role="status">Готуємо лабораторію…</div>}><PeriLab/></Suspense>
   return <Hub/>
 }

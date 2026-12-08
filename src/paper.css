@@ -1,0 +1,60 @@
+.paper-lab { min-height: 100dvh; color: #343d36; background: var(--site-bg, #e7e3db); padding: 0 40px; }
+.paper-header { min-height: 88px; display: flex; align-items: center; justify-content: space-between; gap: 18px; border-bottom: 1px solid #343d3625; }
+.paper-header nav, .paper-header nav a, .paper-header nav button { display: flex; align-items: center; gap: 7px; }
+.paper-header nav { gap: 20px; font-size: 12px; }
+.paper-header a { color: inherit; text-decoration: none; }
+.paper-header button { background: none; border: 0; color: inherit; min-height: 44px; }
+.paper-layout { max-width: 1600px; margin: 0 auto; display: grid; grid-template-columns: 370px minmax(0, 1fr); grid-template-rows: auto 1fr auto; column-gap: 38px; padding: 32px 0 20px; }
+.paper-heading { grid-column: 1; grid-row: 1; }
+.paper-heading h1 { font: 400 clamp(32px, 3.6vw, 52px)/1.07 Arial, sans-serif; letter-spacing: -2px; margin: 15px 0; }
+.paper-heading em { color: #9f3f18; font-style: normal; }
+.paper-heading p, .paper-controls p, .paper-lesson p { font-size: 13px; line-height: 1.7; }
+.paper-controls { grid-column: 1; grid-row: 2; min-width: 0; padding-top: 18px; }
+.paper-types { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.paper-types button { background: #f5f2e9; border: 1px solid #343d3628; border-radius: 6px; text-align: left; padding: 12px 8px; min-height: 84px; color: inherit; }
+.paper-types b { font-size: 12px; display: block; }
+.paper-types small { font-size: 9px; display: block; line-height: 1.5; margin-top: 6px; }
+.paper-types [aria-checked=true], .paper-parts [aria-pressed=true] { background: #f9e8dc; border-color: #bd5426; }
+.paper-principle { padding: 12px 0; }
+.paper-lab .start-button { width: 100%; min-height: 52px; font-size: 13px; padding: 14px 18px; gap: 10px; }
+.paper-figure { grid-column: 2; grid-row: 1 / 3; margin: 0; min-width: 0; }
+.paper-stage { height: clamp(430px, 54vw, 600px); border-radius: 12px; overflow: hidden; }
+.paper-stage canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+.paper-figure figcaption { display: flex; justify-content: space-between; align-items: center; padding: 14px 0 8px; }
+.paper-figure figcaption div { display: flex; align-items: center; gap: 16px; font-size: 12px; }
+.paper-figure figcaption span { color: #666d60; font-size: 11px; }
+.paper-figure figcaption button { width: 44px; height: 44px; display: grid; place-items: center; border: 1px solid #343d3630; border-radius: 50%; color: inherit; background: transparent; }
+.paper-orbit { font-size: 11px; color: #616759; line-height: 1.6; margin: 0 0 12px; }
+.paper-parts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.paper-parts button { display: flex; align-items: center; gap: 10px; min-height: 44px; background: #f1eee5; border: 1px solid #343d3620; padding: 10px; border-radius: 5px; font-size: 11px; text-align: left; color: inherit; }
+.paper-parts span { font-size: 10px; color: #9f3f18; }
+.paper-steps { display: flex; justify-content: space-between; gap: 5px; padding: 0; margin: 0 0 18px; list-style: none; font-size: 10px; }
+.paper-steps li { display: flex; flex-direction: column; gap: 8px; align-items: center; color: #737568; }
+.paper-steps span { display: grid; place-items: center; height: 25px; width: 25px; border: 1px solid #77796b66; border-radius: 50%; }
+.paper-steps [aria-current] { color: #9f3f18; font-weight: bold; }
+.paper-steps [aria-current] span { border-color: #9f3f18; background: #f7e8dc; }
+.paper-steps .complete span { background: #465c4b; color: white; }
+.paper-card { padding: 20px; border: 1px solid #343d3628; background: #f4f1e8; border-radius: 9px; }
+.paper-card h2 { font-size: 22px; line-height: 1.2; margin: 0 0 18px; font-weight: 500; }
+.paper-card label { display: block; font-size: 11px; margin: 14px 0; }
+.paper-card select { display: block; width: 100%; min-width: 0; margin-top: 6px; height: 44px; padding: 8px; border: 1px solid #aaa99a; background: #fffdf6; color: #343d36; border-radius: 4px; font-size: 12px; }
+.paper-card p { font-size: 12px; }
+.paper-prep { display: grid; gap: 8px; margin: 16px 0; }
+.paper-prep button { display: flex; gap: 10px; align-items: center; text-align: left; min-height: 54px; padding: 10px; border: 1px solid #343d3630; color: inherit; background: #fffdf6; border-radius: 4px; font-size: 12px; line-height: 1.5; }
+.paper-prep button:disabled { opacity: .65; background: #e5ecdf; }
+.paper-prep span { flex-shrink: 0; color: #9f3f18; }
+.paper-card progress { width: 100%; height: 12px; accent-color: #ad4020; }
+.paper-warning { border-left: 3px solid #aa3824; background: #f5ded0; padding: 13px; font-size: 12px; line-height: 1.6; }
+.paper-stars { display: flex; gap: 5px; color: #a7a99a; margin-bottom: 15px; }
+.paper-stars .on { fill: #b25b22; color: #b25b22; }
+.paper-result strong { font-size: 42px; font-weight: 500; }
+.paper-result strong small { font-size: 13px; }
+.paper-lesson { grid-row: 3; grid-column: 1 / -1; border-top: 1px solid #343d3630; padding-top: 20px; margin-top: 25px; display: grid; grid-template-columns: 240px 1fr; gap: 30px; }
+.paper-lesson b { font-size: 13px; }.paper-lesson p { margin: 0; }
+.paper-footer { max-width: 1600px; margin: auto; border-top: 1px solid #343d3625; font-size: 10px; line-height: 1.6; padding: 18px 0; color: #656b5f; }
+@media (max-width: 900px) and (min-width: 761px) { .paper-lab { padding: 0 24px; }.paper-layout { grid-template-columns: 320px minmax(0, 1fr); gap: 20px; } }
+@media (max-width: 760px) {
+  .paper-lab { padding: 0 18px; }.paper-header { min-height: 72px; flex-wrap: wrap; gap: 0; padding: 10px 0; }.paper-header nav { gap: 12px; font-size: 10px; }.paper-header .brand-name { font-size: 14px; }
+  .paper-layout { display: flex; flex-direction: column; padding-top: 24px; gap: 0; }.paper-heading h1 { font-size: 38px; letter-spacing: -1.5px; }.paper-heading p { font-size: 12px; }.paper-controls { padding-top: 12px; }.paper-types button { min-height: 78px; }.paper-types b { font-size: 11px; }
+  .paper-figure { margin-top: 22px; }.paper-stage { height: 360px; }.paper-figure figcaption div { gap: 8px; flex-wrap: wrap; }.paper-parts button { font-size: 10px; }.paper-card { padding: 16px; }.paper-lesson { display: block; margin-top: 24px; }.paper-lesson p { margin-top: 10px; font-size: 12px; }
+}

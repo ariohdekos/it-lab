@@ -9,6 +9,7 @@ import { testAtx } from './atx-browser.mjs'
 import { testDrag } from './drag-browser.mjs'
 import { testDynamicMic } from './mic-browser.mjs'
 import { testFdm } from './fdm-browser.mjs'
+import { testPaper } from './paper-browser.mjs'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const PORT = 4433
@@ -117,6 +118,7 @@ const startLab = async page => {
 await waitForServer()
 const browser = await launch()
 try {
+  await testPaper(browser, URL, check, process.env.PAPER_SHOTS || '')
   await testFdm(browser, URL, check)
   await testDynamicMic(browser, URL, check)
   await testDrag(browser, URL, check)
@@ -126,7 +128,7 @@ try {
   const page = await desktop.newPage()
   const errors = collectErrors(page)
   await page.goto(URL, { waitUntil: 'load' })
-  check('hub lists all three laboratories', await page.locator('.hub-card').count() === 3)
+  check('hub lists all five laboratories', await page.locator('.hub-card').count() === 5)
   check('hub links point to the labs', await page.locator('.hub-card[href="#/pc"]').count() === 1 && await page.locator('.hub-card[href="#/printer"]').count() === 1 && await page.locator('.hub-card[href="#/peripherals"]').count() === 1)
   check('hub title mentions the lab collection', (await page.title()).includes('ІТ-лабораторія'))
   check('no horizontal overflow on the hub', await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1))
@@ -681,7 +683,7 @@ try {
   const mobileErrors = collectErrors(mobile)
   await mobile.goto(URL, { waitUntil: 'load' })
   check('hub fits the phone', await mobile.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1))
-  check('hub shows all three cards on the phone', await mobile.locator('.hub-card').count() === 3)
+  check('hub shows all five cards on the phone', await mobile.locator('.hub-card').count() === 5)
   await mobile.goto(PC, { waitUntil: 'load' })
   await mobile.waitForFunction(() => !!window.__SCHEMA__)
   check('no horizontal overflow on phone intro', await mobile.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1))

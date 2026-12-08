@@ -1,4 +1,54 @@
 import assert from 'node:assert/strict'
+import { initialPaper, paperReducer, paperScore, paperStars, paperDuration, PAPER_DEVICES } from '../src/paper-state.ts'
+import type { PaperKind } from '../src/paper-state.ts'
+
+for (const kind of Object.keys(PAPER_DEVICES) as PaperKind[]) {
+  const first = initialPaper(kind)
+  assert.equal(paperReducer(first, { type: 'print' }), first)
+  assert.equal(paperReducer(first, { type: 'cut' }), first)
+  assert.equal(paperReducer(first, { type: 'progress', value: 1 }), first)
+  let s = paperReducer(first, { type: 'start' })
+  assert.equal(paperReducer(s, { type: 'kind', value: 'inkjet' }), s)
+  assert.equal(paperReducer(s, { type: 'media', value: 99 }), s)
+  assert.equal(paperReducer(s, { type: 'quality', value: -1 }), s)
+  assert.equal(paperReducer(s, { type: 'format', value: .5 }), s)
+  s = paperReducer(s, { type: 'media', value: 2 })
+  s = paperReducer(s, { type: 'confirm' })
+  assert.equal(s.phase, 'setup'); assert.equal(s.errors, 1); assert(s.message.length > 30)
+  s = paperReducer(s, { type: 'media', value: 1 })
+  s = paperReducer(s, { type: 'confirm' })
+  assert.equal(s.phase, 'load')
+  assert.equal(paperReducer(s, { type: 'media', value: 0 }), s)
+  s = paperReducer(s, { type: 'print' }); assert.equal(s.phase, 'load'); assert.equal(s.errors, 2)
+  s = paperReducer(s, { type: 'prepare', value: 2 }); assert.equal(s.prepared, 0); assert.equal(s.errors, 3)
+  for (const value of [0, 1, 2]) {
+    s = paperReducer(s, { type: 'prepare', value })
+    assert.equal(paperReducer(s, { type: 'prepare', value }), s)
+  }
+  s = paperReducer(s, { type: 'print' }); assert.equal(s.phase, 'printing')
+  assert.equal(paperReducer(s, { type: 'progress', value: NaN }), s)
+  s = paperReducer(s, { type: 'progress', value: .6 })
+  assert.equal(paperReducer(s, { type: 'progress', value: .2 }).progress, .6)
+  s = paperReducer(s, { type: 'progress', value: 2 })
+  if (kind === 'plotter') {
+    assert.equal(s.phase, 'cut'); assert.equal(s.cutProgress, 0)
+    s = paperReducer(s, { type: 'cut' }); assert.equal(s.phase, 'cutting')
+    s = paperReducer(s, { type: 'cutProgress', value: 1 })
+  }
+  assert.equal(s.phase, 'done'); assert.equal(paperScore(s), 85); assert.equal(paperStars(s), 1)
+  assert.equal(paperStars({ ...s, errors: 1 }), 2)
+  assert.equal(paperScore({ ...s, errors: 100 }), 0)
+  assert.deepEqual(paperReducer(s, { type: 'reset' }), first)
+  assert(paperDuration({ ...s, quality: 0 }) < paperDuration({ ...s, quality: 2 }))
+  if (kind === 'plotter') assert(paperDuration({ ...s, format: 1 }) > paperDuration({ ...s, format: 0 }))
+  let clean = paperReducer(first, { type: 'start' })
+  clean = paperReducer(clean, { type: 'confirm' })
+  for (const value of [0, 1, 2]) clean = paperReducer(clean, { type: 'prepare', value })
+  clean = paperReducer(clean, { type: 'print' }); clean = paperReducer(clean, { type: 'progress', value: 1 })
+  if (kind === 'plotter') { clean = paperReducer(clean, { type: 'cut' }); clean = paperReducer(clean, { type: 'cutProgress', value: 1 }) }
+  assert.equal(clean.phase, 'done'); assert.equal(paperScore(clean), 100); assert.equal(paperStars(clean), 3)
+}
+console.log('Paper printing passed: four devices, media compatibility, ordered loading, phase guards, progress, cutting, score, stars and reset.')
 import { ATX_BUNDLES, ATX_STEPS, atxInitial, atxStart, atxAct, atxNext, atxSecure, atxStrip } from '../src/atx.ts'
 
 for (const mode of ['learn', 'train', 'control'] as const) {
