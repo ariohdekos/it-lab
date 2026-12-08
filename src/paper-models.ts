@@ -51,31 +51,62 @@ export function buildPaperMachine(kind: PaperKind) {
   const guides = new THREE.Group(); root.add(guides)
   const width = wide ? 4.95 : dot ? 2.82 : 2.45
   const paperY = deck + (dot ? .207 : 0)
+  const support = (g: THREE.Object3D, w: number, a: number[], b: number[], thickness: number, material: THREE.Material) => {
+    const dy = b[0] - a[0], dz = b[1] - a[1]
+    const mesh = add(g, [w, thickness, Math.hypot(dy, dz)], [0, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2], material, .002)
+    mesh.rotation.x = -Math.atan2(dy, dz)
+    return mesh
+  }
+  // The platen, tray and chassis form a continuous load-bearing paper bed.
+  add(root, [width + .22, .09, 1.9], [0, paperY - .06, .05], dark)
+  for (const x of [-half + .35, half - .35]) {
+    add(root, [.18, .28, 1.95], [x, paperY - .2, 0], steel)
+    add(root, [.22, .3, .42], [x, deck + .32, .57], shell)
+  }
+  const exitZ = wide ? 1 : .62, exitAngle = wide ? .65 : .12
+  const trayLength = wide ? 2.85 : 2.75
+  const receivingTray = support(root, width + .3, [paperY - .03 / Math.cos(exitAngle), exitZ], [paperY - .03 / Math.cos(exitAngle) - trayLength * Math.sin(exitAngle), exitZ + trayLength * Math.cos(exitAngle)], .06, dark)
+  for (const x of [-width / 2 - .1, width / 2 + .1]) {
+    const rim = support(root, .065, [paperY + .015, exitZ], [paperY + .015 - trayLength * Math.sin(exitAngle), exitZ + trayLength * Math.cos(exitAngle)], .12, steel)
+    rim.position.x = x
+  }
   let roll: THREE.Mesh | undefined
   if (wide) {
-    for (const x of [-2.5, 2.5]) {
-      add(root, [.17, 2.2, .27], [x, 1.25, -.15], dark)
-      add(root, [.45, .14, 1.65], [x, .18, 0], dark, .06)
-      for (const z of [-.6, .6]) shaft(root, x, .09, z, .2, .09, black)
-      add(parts[0], [.14, .85, .18], [x, 1.97, .12], steel)
-      add(root, [.09, .09, 1.65], [x, .96, .5], steel)
+    for (const x of [-2.7, 2.7]) {
+      add(root, [.24, 2.2, .32], [x, 1.25, -.15], dark)
+      add(root, [.5, .16, 2.3], [x, .18, .1], dark, .06)
+      add(root, [.4, .22, 2.05], [x, deck - .34, 0], steel)
+      for (const z of [-.8, 1]) shaft(root, x, .09, z, .3, .09, black)
+      add(parts[0], [.18, .18, 1.35], [x, 2.24, -1.15], steel)
+      add(parts[0], [.18, .48, .2], [x, 2.4, -1.8], steel)
+      const brace = support(root, .12, [.65, -.15], [1.2, 2.9], .12, steel)
+      brace.position.x = x
     }
-    add(root, [5.1, .17, .15], [0, .6, -.15], dark)
-    shaft(parts[0], 0, 1.62, .12, 5.35, .08)
-    roll = shaft(parts[0], 0, 1.62, .12, 4.95, .36, white)
-    for (const x of [-2.51, 2.51]) shaft(parts[0], x, 1.62, .12, .08, .4, black)
-    const web = add(input, [width, .012, .99], [0, 2.29, -.265], white, .002); web.rotation.x = .678
-    add(root, [5.05, .04, .85], [0, .89, .8], std('#625b4b', { roughness: 1 }), .03)
+    add(root, [5.5, .17, .2], [0, .6, -.15], dark)
+    shaft(parts[0], 0, 2.24, -1.8, 5.65, .08)
+    roll = shaft(parts[0], 0, 2.24, -1.8, 4.95, .36, white)
+    for (const x of [-2.51, 2.51]) shaft(parts[0], x, 2.24, -1.8, .08, .4, black)
+    support(input, width, [paperY, -1.8], [paperY, -.82], .012, white)
+    support(root, width + .18, [paperY - .06, -1.8], [paperY - .06, -.82], .08, dark)
     shaft(parts[3], 0, deck - .055, .9, 5.45, .025)
     parts[3].add(cutter); add(cutter, [.15, .16, .16], [0, deck + .01, .9], accent)
     const blade = new THREE.Mesh(new THREE.CylinderGeometry(.067, .067, .014, 24), steel)
     blade.rotation.x = Math.PI / 2; blade.position.set(0, deck - .06, .99); cutter.add(blade)
   } else {
-    for (const x of [-1.45, 1.45]) for (const z of [-.75, .75]) add(root, [.3, .12, .24], [x, .08, z], rubber)
-    const tray = add(parts[0], [2.7, .09, laser ? 1.45 : 1.5], [0, laser ? .36 : paperY + .54, laser ? .45 : -1.18], dark)
-    if (!laser) tray.rotation.x = .92
-    const supply = add(input, [width, .045, 1.38], [0, laser ? .42 : paperY + .59, laser ? .44 : -1.15], white, .005)
-    if (!laser) supply.rotation.x = .92
+    for (const x of [-1.45, 1.45]) for (const z of [-.75, .75]) {
+      add(root, [.3, .12, .24], [x, .08, z], rubber)
+      add(root, [.24, deck - .45, .24], [x, .14 + (deck - .45) / 2, z], dark)
+    }
+    if (laser) {
+      add(parts[0], [2.7, .09, 1.45], [0, .36, .45], dark)
+      add(input, [width, .045, 1.38], [0, .42, .44], white, .005)
+    } else {
+      support(parts[0], width + .24, [paperY + .985, -1.7], [paperY - .09, -.825], .09, dark)
+      support(input, width, [paperY + 1.075, -1.7], [paperY, -.825], .012, white)
+      for (const x of [-1.4, 1.4]) {
+        add(root, [.12, .55, .2], [x, deck + .12, -.9], steel)
+      }
+    }
     for (const x of [-1.31, 1.31]) add(guides, [.085, .19, .45], [x, laser ? .53 : deck + .3, laser ? .55 : -.87], accent)
     if (laser) {
       const path = new THREE.CatmullRomCurve3([new THREE.Vector3(0, .45, -.25), new THREE.Vector3(0, .62, -.95), new THREE.Vector3(0, 1.15, -1), new THREE.Vector3(0, paperY, -.825)])
@@ -86,6 +117,9 @@ export function buildPaperMachine(kind: PaperKind) {
       })
       const geometry = new THREE.BufferGeometry(); geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3)); geometry.setIndex(indices); geometry.computeVertexNormals()
       input.add(new THREE.Mesh(geometry, white))
+      const backing = new THREE.Mesh(geometry, dark)
+      backing.position.y = -.035; root.add(backing)
+      for (const x of [-1.38, 1.38]) add(root, [.14, .8, .22], [x, .83, -.94], steel)
       add(parts[0], [3.22, .29, .16], [0, .35, 1.22], shell)
       add(parts[0], [.75, .08, .03], [0, .39, 1.31], dark)
       add(root, [3.3, .63, .15], [0, .79, 1.06], shell)
@@ -138,12 +172,49 @@ export function buildPaperMachine(kind: PaperKind) {
       add(carriage, [.11, .025, .22], [-.285 + i * .19, deck + .723, .01], black, .01)
       add(carriage, [.1, .04, .06], [-.285 + i * .19, deck + .17, .08], steel, .005)
     }
-    for (let i = 0; i < 18; i++) add(root, [.07, .065, .08], [-half + .4 + i * (half * 2 - .8) / 18, deck + .31, -.69], black, .007)
+    add(root, [half * 2 - .55, .12, .14], [0, deck + .25, -.69], dark)
+  }
+  const bearingBlocks: THREE.Mesh[] = []
+  if (!laser) {
+    const railY = deck + (dot ? .4 : .23)
+    for (const z of dot ? [.28] : [-.19, .21]) {
+      for (const x of [-.25, .25]) shaft(carriage, x, railY, z, .18, .072, accent)
+      for (const x of [-half + .3, half - .3]) bearingBlocks.push(add(parts[1], [.18, .32, .18], [x, railY - .08, z], steel))
+    }
+    const beltY = deck + .4, beltZ = dot ? .46 : -.29
+    for (const y of [beltY - .08, beltY + .08]) add(parts[1], [half * 2 - .62, .025, .055], [0, y, beltZ], black, .005)
+    for (const x of [-half + .35, half - .35]) {
+      const pulley = new THREE.Mesh(new THREE.CylinderGeometry(.08, .08, .07, 24), accent)
+      pulley.rotation.x = Math.PI / 2; pulley.position.set(x, beltY, beltZ); parts[1].add(pulley)
+      add(parts[1], [.16, .28, .18], [x, beltY - .16, beltZ], steel)
+    }
+    add(carriage, [.16, .18, dot ? .25 : .35], [0, beltY, dot ? .37 : -.15], dark)
+  } else {
+    for (const x of [-1.43, 1.43]) {
+      add(parts[2], [.16, .55, 1.02], [x, deck + .2, -.39], dark)
+      add(parts[2], [.23, .12, 1.16], [x, deck - .04, -.35], steel)
+      add(parts[1], [.12, .26, .15], [x, deck + .44, -.15], steel)
+    }
+    for (const [y, z, r] of [[deck + .23, -.15, .225], [deck + .23, -.44, .09], [deck + .11, .56, .105], [deck - .095, .56, .095]]) {
+      shaft(parts[2], 0, y, z, 3.15, .035)
+      for (const x of [-1.44, 1.44]) bearingBlocks.push(add(parts[2], [.12, r * 2 + .08, .16], [x, y, z], steel))
+    }
+    rollers.push(shaft(parts[2], 0, paperY - .08, -.15, 2.65, .074, rubber))
+  }
+  if (dot) {
+    shaft(parts[0], 0, paperY - .11, -.55, 3.2, .045)
+    for (const x of [-1.34, 1.34]) add(parts[0], [.24, .15, .8], [x, paperY - .11, -.45], dark)
   }
   const rollerGroup = parts[wide ? 2 : laser ? 0 : 3]
-  for (const z of [-.49, .48]) {
-    shaft(rollerGroup, 0, paperY - .06, z, width + .36, .035)
-    for (let x = -width / 2 + .14; x < width / 2; x += .4) rollers.push(shaft(rollerGroup, x, paperY + .055, z, .14, .055, rubber))
+  const pinchShafts: THREE.Mesh[] = [], pinchRollers: THREE.Mesh[] = []
+  for (const z of laser ? [-.76, .82] : [-.49, .48]) {
+    rollers.push(shaft(rollerGroup, 0, paperY - .066, z, width + .36, .06, steel))
+    pinchShafts.push(shaft(rollerGroup, 0, paperY + .055, z, half * 2 - .4, .025))
+    for (const x of [-half + .3, half - .3]) bearingBlocks.push(add(rollerGroup, [.16, .3, .2], [x, paperY - .035, z], dark))
+    for (let x = -width / 2 + .14; x < width / 2; x += .4) {
+      const roller = shaft(rollerGroup, x, paperY + .055, z, .14, .055, rubber)
+      pinchRollers.push(roller); rollers.push(roller)
+    }
   }
   const outputTexture = canvasTexture(512, 724, (c, w, h) => {
     c.fillStyle = '#fffdf3'; c.fillRect(0, 0, w, h)
@@ -177,11 +248,11 @@ export function buildPaperMachine(kind: PaperKind) {
     blank.geometry.dispose(); blank.geometry = new THREE.ShapeGeometry(sheet)
     blank.rotation.x = -Math.PI / 2
   }
-  const bounds = new THREE.Box3(new THREE.Vector3(-half - .25, 0, -1.95), new THREE.Vector3(half + .25, wide ? 3.5 : laser ? 2.95 : 2.2, 3.4))
+  const bounds = new THREE.Box3(new THREE.Vector3(-half - .25, 0, wide ? -2.3 : -1.95), new THREE.Vector3(half + .25, wide ? 3.5 : laser ? 2.95 : 2.2, 3.5))
   let lastPaperKey = ''
   const sync = (s: PaperState, progress: number, cutProgress: number) => {
     const preview = s.phase === 'intro' || s.phase === 'setup'
-    bounds.max.z = preview || s.phase === 'load' ? 1.9 : 3.4
+    bounds.max.z = 3.5
     input.visible = preview || s.prepared > 0
     blank.visible = preview || s.prepared > 0
     if (roll) roll.visible = preview || s.prepared > 0
@@ -195,8 +266,8 @@ export function buildPaperMachine(kind: PaperKind) {
     const length = wide ? s.format === 1 ? 2.65 : 1.88 : 2.58
     output.visible = progress > 0
     output.scale.y = p * length
-    output.position.set(0, paperY + .014, .62 + p * length / 2 + (s.phase === 'done' && wide ? .13 : 0))
-    if (wide) { output.rotation.x = -Math.PI / 2 + .65; output.position.y -= p * length * Math.sin(.65) / 2; output.position.z = 1 + p * length * Math.cos(.65) / 2 + (s.phase === 'done' ? .13 : 0) }
+    output.rotation.x = -Math.PI / 2 + exitAngle
+    output.position.set(0, paperY + .006 - p * length * Math.sin(exitAngle) / 2, exitZ + p * length * Math.cos(exitAngle) / 2)
     const key = `${s.quality}-${s.media}`
     if (key !== lastPaperKey) {
       output.material.roughness = s.kind === 'inkjet' && s.media === 1 ? .32 : .88
@@ -206,5 +277,5 @@ export function buildPaperMachine(kind: PaperKind) {
     outputTexture.offset.y = 1 - p
     screen.material.color.set(moving ? '#b5eedc' : '#ffffff')
   }
-  return { root, parts, bounds, sync, diagnostics: () => ({ carriageX: carriage.position.x, cutterX: cutter.position.x, rollerAngle: rollers[0]?.rotation.x ?? 0, rollerAxes: [...rollers, ...(roll ? [roll] : [])].map(r => new THREE.Vector3(0, 1, 0).applyQuaternion(r.quaternion).toArray()), outputLength: output.scale.y, outputVisible: output.visible, components: parts.map(p => ({ name: p.name, meshes: p.children.length })) }) }
+  return { root, parts, bounds, sync, diagnostics: () => ({ mechanics: { bearingBlocks: bearingBlocks.length, pinchShaftError: Math.max(...pinchRollers.map(r => Math.min(...pinchShafts.map(s => Math.hypot(r.position.y - s.position.y, r.position.z - s.position.z))))), pinchPaperError: Math.max(...pinchRollers.map(r => Math.abs(r.position.y - .055 - paperY))), outputSupported: output.scale.y <= trayLength && Math.abs(output.rotation.x + Math.PI / 2 - receivingTray.rotation.x) < .0001 && output.position.y > receivingTray.position.y - (output.position.z - receivingTray.position.z) * Math.tan(exitAngle) + .03 / Math.cos(exitAngle), outputEntryError: Math.hypot(output.position.y + output.scale.y * Math.sin(exitAngle) / 2 - paperY - .006, output.position.z - output.scale.y * Math.cos(exitAngle) / 2 - exitZ) }, carriageX: carriage.position.x, cutterX: cutter.position.x, rollerAngle: rollers[0]?.rotation.x ?? 0, rollerAxes: [...rollers, ...(roll ? [roll] : [])].map(r => new THREE.Vector3(0, 1, 0).applyQuaternion(r.quaternion).toArray()), outputLength: output.scale.y, outputVisible: output.visible, components: parts.map(p => ({ name: p.name, meshes: p.children.length })) }) }
 }

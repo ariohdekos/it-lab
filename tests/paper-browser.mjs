@@ -59,6 +59,8 @@ export async function testPaper(browser, base, check, shots = '') {
         check(`${name}: rollers and paper advance`, range('rollerAngle') > .001 && range('outputLength') > .001)
         check(`${name}: rollers rotate about fixed horizontal axles`, samples.every(s => s.rollerAxes.every(([x, y, z]) => Math.abs(x) > .9999 && Math.abs(y) < .0001 && Math.abs(z) < .0001)))
         check(`${name}: correct carriage mechanics`, kind === 'laser' ? range('carriageX') === 0 : range('carriageX') > .001)
+        check(`${name}: pinch rollers share mounted shaft centers and contact paper`, samples.every(s => s.mechanics.bearingBlocks >= 4 && s.mechanics.pinchShaftError < 1e-6 && s.mechanics.pinchPaperError < 1e-6))
+        check(`${name}: growing sheet stays on receiving tray and connected at exit`, samples.every(s => s.mechanics.outputSupported && s.mechanics.outputEntryError < 1e-6))
         await layout(`${name} printing`); await shot(kind, 'printing')
         if (kind === 'plotter') {
           await wait('cut'); const before = (await read()).cutterX
@@ -69,6 +71,7 @@ export async function testPaper(browser, base, check, shots = '') {
         await page.waitForSelector('[data-paper-done]')
         check(`${name}: score and stars reflect mistakes`, (await page.locator('.paper-result strong').innerText()).startsWith(penalty ? '85' : '100') && await page.locator('.paper-stars .on').count() === (penalty ? 1 : 3))
         check(`${name}: complete visible output`, (await read()).outputVisible && (await read()).state.progress === 1)
+        check(`${name}: finished sheet remains supported after cutting`, (await read()).mechanics.outputSupported && (await read()).mechanics.outputEntryError < 1e-6)
         await layout(`${name} done`); await shot(kind, 'done')
         await click('[data-paper-again]'); await wait('intro')
         check(`${name}: reset clears run and retains device`, (await read()).state.errors === 0 && (await read()).state.progress === 0 && (await read()).state.kind === kind)
