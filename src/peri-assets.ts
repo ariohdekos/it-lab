@@ -69,6 +69,19 @@ export async function loadDevice(device: DeviceId, variant: string, lod = lowTie
     mesh.receiveShadow = true
     mesh.frustumCulled = false
     const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
+    // The exported keyboard atlas has one transparent legend layer. Its shadow
+    // on the cap looks like a second, offset glyph, not a physical detail.
+    const keycaps = rigs.get('keycaps')?.group
+    const keyboardLegend = device === 'keyboard' && keycaps?.getObjectById(mesh.id) !== undefined && materials.every(material => material.transparent)
+    if (keyboardLegend) {
+      mesh.castShadow = mesh.receiveShadow = false
+      materials.forEach(material => {
+        material.side = THREE.FrontSide
+        material.depthWrite = false
+        material.polygonOffset = true
+        material.polygonOffsetFactor = -2
+      })
+    }
     for (const material of materials) {
       const standard = material as THREE.MeshStandardMaterial
       if (!standard.metalnessMap) standard.metalness = Math.min(standard.metalness, .08)

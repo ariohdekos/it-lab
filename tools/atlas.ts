@@ -101,8 +101,14 @@ const drawTiled = (
   repeatX: number,
   repeatY: number
 ) => {
-  // A stretched copy underneath provides a padded edge for mip filtering.
+  // Padding must not leave a stretched copy underneath transparent glyphs.
+  ctx.save()
+  ctx.beginPath()
+  ctx.rect(x - PAD, y - PAD, w + PAD * 2, h + PAD * 2)
+  ctx.rect(x, y, w, h)
+  ctx.clip('evenodd')
   ctx.drawImage(image, x - PAD, y - PAD, w + PAD * 2, h + PAD * 2)
+  ctx.restore()
   const tileW = w / repeatX
   const tileH = h / repeatY
   for (let row = 0; row < repeatY; row++) {

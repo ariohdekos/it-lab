@@ -118,11 +118,11 @@ function FallbackPoster({ device, variant, done, current }: {
     `${photoUrl(device.id, 480, ext)} 480w, ${photoUrl(device.id, 960, ext)} 960w`
   return (
     <figure className="per-poster" data-poster>
-      <picture>
+      {!(device.id === 'ram' && variant.id === 'ddr5') && <picture>
         <source type="image/avif" srcSet={srcSet('avif')} sizes="(max-width: 760px) 92vw, 420px"/>
         <source type="image/webp" srcSet={srcSet('webp')} sizes="(max-width: 760px) 92vw, 420px"/>
         <img src={photoUrl(device.id, 960, 'webp')} alt={photo.alt} width={960} height={600} loading="lazy" decoding="async"/>
-      </picture>
+      </picture>}
       <figcaption>
         <span className="per-poster-badge">{COPY_PERI.fallbackBadge}</span>
         <b>{device.name} · {variant.short}</b>
@@ -135,11 +135,11 @@ function FallbackPoster({ device, variant, done, current }: {
           ))}
         </ol>
         <p>{COPY_PERI.fallbackText}</p>
-        <small className="per-poster-credit">
+        {!(device.id === 'ram' && variant.id === 'ddr5') && <small className="per-poster-credit">
           <a href={photo.sourceUrl} target="_blank" rel="noopener noreferrer">{photo.author}</a>
           {' · '}
           <a href={photo.licenseUrl} target="_blank" rel="noopener noreferrer">{photo.license}</a>
-        </small>
+        </small>}
       </figcaption>
     </figure>
   )
@@ -221,7 +221,7 @@ export function PeriLab() {
         </div>
       </header>
 
-      {!started && <IntroPhoto device={s.device}/>}
+      {!started && !(s.device === 'ram' && s.variant === 'ddr5') && <IntroPhoto device={s.device}/>}
 
       {!started && (
         <section className="per-hero" aria-labelledby="per-hero-title" aria-busy={!ready}>

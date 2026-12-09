@@ -10,6 +10,7 @@ import { testDrag } from './drag-browser.mjs'
 import { testDynamicMic } from './mic-browser.mjs'
 import { testFdm } from './fdm-browser.mjs'
 import { testPaper } from './paper-browser.mjs'
+import { testKeyboard } from './keyboard-browser.mjs'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const PORT = 4433
@@ -118,6 +119,7 @@ const startLab = async page => {
 await waitForServer()
 const browser = await launch()
 try {
+  await testKeyboard(browser, URL, check)
   await testPaper(browser, URL, check, process.env.PAPER_SHOTS || '')
   await testFdm(browser, URL, check)
   await testDynamicMic(browser, URL, check)
@@ -487,6 +489,13 @@ try {
   const auditVariant = async (device, variant) => {
     const install = device === 'ram'
     await selectPeri(device, variant)
+    if (device === 'ram' && variant === 'ddr5') {
+      check('DDR5: intro does not show the DDR4 photograph', await page.locator('[data-photo="ram"]').count() === 0)
+      await periWait(() => window.__PERI__.read().variant === 'ddr5' && window.__PERI__.read().ready)
+      const { homeBoxes } = await periRead()
+      check('DDR5: both DIMMs reach the socket floor', ['dimm-a', 'dimm-b'].every(id => Math.abs(homeBoxes[id].min[1] - .10) < .002))
+      check('DDR5: closed latches bracket both module ends', ['a', 'b'].every(id => homeBoxes[`latch-${id}`].min[0] < homeBoxes[`dimm-${id}`].min[0] && homeBoxes[`latch-${id}`].max[0] > homeBoxes[`dimm-${id}`].max[0] && homeBoxes[`latch-${id}`].max[1] < .44))
+    }
     await page.waitForFunction(() => {
       const button = document.querySelector('[data-start]')
       return button && !button.disabled

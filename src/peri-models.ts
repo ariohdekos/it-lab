@@ -1140,7 +1140,7 @@ function buildKeyboard(variant: string, order: string[]): DeviceModel {
   const atlas = keyAtlas(layout.flat())
   const legendMaterial = new THREE.MeshStandardMaterial({
     map: atlas.texture, transparent: true, roughness: .82, metalness: 0,
-    depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, side: THREE.DoubleSide
+    depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, side: THREE.FrontSide
   })
 
   // The bottom tray stays on the bench; only the top bezel is a removable part,
@@ -2783,8 +2783,8 @@ function buildRam(variant: string, order: string[]): DeviceModel {
   const L = 2.6
   const PCB_H = .54
   const PCB_T = .024
-  const baseY = .19
   const ddr5 = variant === 'ddr5'
+  const baseY = ddr5 ? .10 : .19
   // DDR4 and DDR5 keyways sit on opposite sides of the centre line.
   const notch = ddr5 ? .34 : -.24
   const notches: Array<[number, string]> = [[0, 'A1'], [0, 'B1']]
@@ -2819,19 +2819,30 @@ function buildRam(variant: string, order: string[]): DeviceModel {
 
   const stripZ = [-.36, .36]
   stripZ.forEach((z, index) => {
-    const slot = rounded(2.78, .12, .15, .012, slotMat)
-    slot.position.set(0, .12, z)
-    root.add(slot)
-    const channel = new THREE.Mesh(new THREE.BoxGeometry(2.56, .035, .09), std('#0c100d', { roughness: .85 }))
-    channel.position.set(0, .185, z)
-    root.add(channel)
-    const key = new THREE.Mesh(new THREE.BoxGeometry(.07, .055, .14), slotMat)
-    key.position.set(notch, .185, z)
-    root.add(key)
-    for (const side of [-1, 1]) {
-      const pin = new THREE.Mesh(new THREE.BoxGeometry(1.05, .006, .025), gold)
-      pin.position.set(side * .67, .188, z)
-      root.add(pin)
+    if (ddr5) {
+      const floor = rounded(2.78, .035, .16, .006, slotMat)
+      floor.position.set(0, .0775, z); root.add(floor)
+      for (const side of [-1, 1]) {
+        const wall = rounded(2.78, .12, .035, .005, slotMat)
+        wall.position.set(0, .14, z + side * .0575); root.add(wall)
+      }
+      const keyway = new THREE.Mesh(new THREE.BoxGeometry(.06, .055, .08), slotMat)
+      keyway.position.set(notch, .1225, z); root.add(keyway)
+    } else {
+      const slot = rounded(2.78, .12, .15, .012, slotMat)
+      slot.position.set(0, .12, z)
+      root.add(slot)
+      const channel = new THREE.Mesh(new THREE.BoxGeometry(2.56, .035, .09), std('#0c100d', { roughness: .85 }))
+      channel.position.set(0, .185, z)
+      root.add(channel)
+      const key = new THREE.Mesh(new THREE.BoxGeometry(.07, .055, .14), slotMat)
+      key.position.set(notch, .185, z)
+      root.add(key)
+      for (const side of [-1, 1]) {
+        const pin = new THREE.Mesh(new THREE.BoxGeometry(1.05, .006, .025), gold)
+        pin.position.set(side * .67, .188, z)
+        root.add(pin)
+      }
     }
     const label = new THREE.Mesh(new THREE.PlaneGeometry(.24, .1), new THREE.MeshStandardMaterial({
       map: chipTexture(index === 0 ? 'A1' : 'B1', index === 0 ? 'CHANNEL A' : 'CHANNEL B'),
@@ -2907,21 +2918,28 @@ function buildRam(variant: string, order: string[]): DeviceModel {
         coil.position.set(x, baseY + .3, z + PCB_T / 2 + .025)
         g.add(coil)
       }
-      // Black aluminium heat spreader across the upper half, with a label.
-      const spreader = rounded(2.34, .06, .34, .02, std('#222725', { metalness: .72, roughness: .34 }))
-      spreader.position.set(0, baseY + .5, z)
-      spreader.castShadow = true
-      g.add(spreader)
-      const label = new THREE.Mesh(new THREE.PlaneGeometry(.86, .3), ramLabel('DDR5 · 16 GB', '5600 MT/s · 1.1 В', '#b04a22'))
-      label.rotation.x = -Math.PI / 2
-      label.position.set(-.05, baseY + .532, z)
-      g.add(label)
-      const edge = new THREE.Mesh(new THREE.PlaneGeometry(.5, .07), new THREE.MeshStandardMaterial({
-        map: chipTexture('DDR5', '5600'), roughness: .8, polygonOffset: true, polygonOffsetFactor: -1
-      }))
-      edge.rotation.x = -Math.PI / 2
-      edge.position.set(-.85, baseY + .533, z)
-      g.add(edge)
+      const aluminium = std('#63747c', { metalness: .72, roughness: .34 })
+      const ribs = std('#33454d', { metalness: .7, roughness: .4 })
+      for (const side of [-1, 1]) {
+        const spreader = rounded(2.44, .40, .035, .018, aluminium)
+        spreader.position.set(0, baseY + .34, z + side * .083)
+        spreader.castShadow = true; g.add(spreader)
+        for (const x of [-1.1, -.96, -.82, .82, .96, 1.1]) {
+          const fin = rounded(.065, .35, .025, .009, ribs)
+          fin.position.set(x, baseY + .36, z + side * .11)
+          fin.rotation.z = side * -.13; g.add(fin)
+        }
+        const label = new THREE.Mesh(new THREE.PlaneGeometry(1.25, .27), ramLabel('DDR5 · 16 GB', '5600 MT/s · 1.1 В', '#b04a22'))
+        label.rotation.y = side < 0 ? Math.PI : 0
+        label.position.set(0, baseY + .35, z + side * .102)
+        g.add(label)
+      }
+      const crown = rounded(2.46, .055, .20, .016, ribs)
+      crown.position.set(0, baseY + .565, z); crown.castShadow = true; g.add(crown)
+      for (let i = 0; i < 12; i++) {
+        const ridge = rounded(.085, .025, .21, .007, aluminium)
+        ridge.position.set(-1.1 + i * .2, baseY + .602, z); g.add(ridge)
+      }
     } else {
       const label = new THREE.Mesh(new THREE.PlaneGeometry(1.15, .38), ramLabel('DDR4 · 8 GB', '2666 MT/s · CL16 · 1.2 В', '#8a6a2f'))
       label.position.set(-.02, baseY + .35, z + PCB_T / 2 + .0305)
@@ -2944,16 +2962,16 @@ function buildRam(variant: string, order: string[]): DeviceModel {
 
   const buildLatch = (id: string, z: number) => rig(id, [0, .36, 0], g => {
     for (const side of [-1, 1]) {
-      const x = side * 1.4
-      const clip = rounded(.075, .3, .19, .022, latchMat)
-      clip.position.set(x, .3, z)
+      const x = side * (ddr5 ? 1.365 : 1.4)
+      const clip = rounded(.075, ddr5 ? .22 : .3, .19, .022, latchMat)
+      clip.position.set(x, ddr5 ? .25 : .3, z)
       clip.castShadow = true
       g.add(clip)
       const head = rounded(.13, .08, .24, .025, latchMat)
-      head.position.set(x, .48, z)
+      head.position.set(x, ddr5 ? .39 : .48, z)
       g.add(head)
       const tooth = new THREE.Mesh(new THREE.BoxGeometry(.055, .07, .08), latchMat)
-      tooth.position.set(x - side * .045, .19, z)
+      tooth.position.set(x - side * (ddr5 ? .0375 : .045), ddr5 ? .3 : .19, z)
       g.add(tooth)
       const hinge = new THREE.Mesh(new THREE.CylinderGeometry(.03, .03, .16, 12), std('#c9c3b2', { roughness: .6 }))
       hinge.rotation.x = Math.PI / 2

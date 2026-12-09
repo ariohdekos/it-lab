@@ -584,6 +584,12 @@ export class PeriScene {
   diagnostics() {
     this.scene.updateMatrixWorld(true)
     const state = peri.get()
+    const keyboardLegends: { castShadow: boolean; receiveShadow: boolean; side: number; vertices: number }[] = []
+    if (this.device === 'keyboard') this.model?.rigs.get('keycaps')?.group.traverse(object => {
+      if (!(object instanceof THREE.Mesh)) return
+      const materials = Array.isArray(object.material) ? object.material : [object.material]
+      if (materials.every(material => material.transparent)) keyboardLegends.push({ castShadow: object.castShadow, receiveShadow: object.receiveShadow, side: materials[0].side, vertices: object.geometry.attributes.position.count })
+    })
     const targets: Record<string, { x: number; y: number }> = {}
     const boxes: Record<string, { min: number[]; max: number[] }> = {}
     const homeBoxes: Record<string, { min: number[]; max: number[] }> = {}
@@ -613,6 +619,7 @@ export class PeriScene {
       }
     }
     return {
+      keyboardLegends,
       drag: this.drag.diagnostics(),
       projectedBounds,
       state: structuredClone(state),
