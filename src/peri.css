@@ -1,4 +1,9 @@
 /* ---------- peripherals laboratory ---------- */
+.per-memory-context { margin: 12px 0; padding: 12px; border-left: 3px solid #b04a22; background: #f4efdf; color: #26382f; font-size: 13px; line-height: 1.5; }
+.per-memory-context b { display: block; font-size: 14px; }
+.per .per-memory-context p { margin: 6px 0; font-size: 13px; color: #35483d; }
+.per-memory-context small { display: block; font-size: 12px; }
+
 .per {
   --per-ink: #2f352f;
   --per-muted: #5a6055;

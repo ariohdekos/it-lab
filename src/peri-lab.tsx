@@ -84,6 +84,22 @@ function IntroFacts({ device, variant }: { device: Device; variant: DeviceVarian
   )
 }
 
+function MemoryContext({ device }: { device: DeviceId }) {
+  if (device !== 'cache' && device !== 'rom') return null
+  return <div className="per-memory-context" data-memory-context={device}>
+    {device === 'cache' ? <>
+      <b>Ядро → L1 → L2 → L3 → RAM</b>
+      <p>Кеш — усередині CPU. Якщо даних немає в одному рівні, процесор перевіряє наступний, а потім RAM на платі.</p>
+      <small>Умовний розріз: кольори й сходинки пояснюють рівні. У справжньому процесорі це ділянки кристала, а не знімні плити.</small>
+    </> : <>
+      <b>BIOS → чіпсет → запуск процесора</b>
+      <p>Жовта стрілка — читання програми запуску з BIOS. Вона зберігається і без батарейки.</p>
+      <b>Батарея → CMOS / годинник</b>
+      <p>Блакитні стрілки — резервне живлення часу й налаштувань. CMOS/RTC показано окремо для пояснення; зазвичай цей вузол у чіпсеті.</p>
+    </>}
+  </div>
+}
+
 function IntroPhoto({ device }: { device: DeviceId }) {
   const photo = PHOTOS[device]
   const srcSet = (ext: 'avif' | 'webp') =>
@@ -329,6 +345,7 @@ export function PeriLab() {
                 parts={order} done={doneIds} current={current} mode={s.phase} install={install} fallback={fallback}
                 onPick={id => peri.pick(id)}
               />
+              <MemoryContext device={s.device}/>
               <p className="per-model-hint">
                 <Mouse size={12}/> {fallback ? 'Деталі вибираються у списку — 3D вимкнено.' : supportsDrag ? 'Миша або палець — перетягування. Tab і Enter — кнопки.' : 'Те саме можна зробити кліком по 3D-моделі.'}
               </p>

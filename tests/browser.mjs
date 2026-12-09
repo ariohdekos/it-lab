@@ -11,6 +11,7 @@ import { testDynamicMic } from './mic-browser.mjs'
 import { testFdm } from './fdm-browser.mjs'
 import { testPaper } from './paper-browser.mjs'
 import { testKeyboard } from './keyboard-browser.mjs'
+import { testMemoryContext } from './memory-context-browser.mjs'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const PORT = 4433
@@ -119,6 +120,7 @@ const startLab = async page => {
 await waitForServer()
 const browser = await launch()
 try {
+  await testMemoryContext(browser, URL, check)
   await testKeyboard(browser, URL, check)
   await testPaper(browser, URL, check, process.env.PAPER_SHOTS || '')
   await testFdm(browser, URL, check)
